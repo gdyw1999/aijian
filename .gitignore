@@ -1,0 +1,34 @@
+# 依赖
+node_modules/
+
+# 运行时（ffmpeg、Python、venv、模板缓存，体积大）
+.runtime/
+studio/.runtime/
+studio/runtime/
+studio/bin/
+studio/assets/
+
+# 构建产物
+desktop/dist/
+
+# 测试与临时工作区
+studio/.work/
+*.log
+
+# 用户数据：工程、成片、设置
+projects/
+exports/
+promo/
+明天继续.md
+studio/settings.json
+studio/lib/settings.json
+
+# 第三方程序与已安装副本
+ADu Director/
+ai剪/
+成果物/
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini

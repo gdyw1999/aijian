@@ -1,0 +1,14 @@
+{
+  "name": "aijian",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ai剪：本地剪辑台，助手可选、模板不锁",
+  "scripts": {
+    "start": "node server.mjs",
+    "probe": "node probe-mcp.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,68 @@
+﻿<!doctype html>
+<html lang="zh">
+<head><meta charset="utf-8"><title>bench</title></head>
+<body style="margin:0;background:#111;color:#ddd;font:13px system-ui">
+<div id="out">running…</div>
+<iframe id="f" style="width:1280px;height:720px;border:0;opacity:.15"></iframe>
+<script>
+const results = {};
+function put(k, v) { results[k] = Math.round(v * 100) / 100; document.getElementById('out').textContent = JSON.stringify(results); }
+
+function timeIt(fn, n) {
+  const t0 = performance.now();
+  for (let i = 0; i < n; i += 1) fn(i);
+  return (performance.now() - t0) / n;
+}
+
+async function main() {
+  const projectId = new URLSearchParams(location.search).get('p') || 'p-bench';
+  const f = document.getElementById('f');
+  f.src = '/?bench=1#timeline/' + projectId + '/c0';
+  await new Promise((r) => { f.onload = r; });
+  // 等工程和时间线初始化
+  for (let i = 0; i < 120 && !(f.contentWindow.__aiJian && f.contentWindow.__aiJian.state.project && f.contentWindow.__aiJian.state.project.tracks && f.contentWindow.__aiJian.state.project.tracks.some((t) => t.clips && t.clips.length)); i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const api = f.contentWindow.__aiJian;
+  if (!api || !api.state.project) { document.body.dataset.result = JSON.stringify({ error: 'no project' }); return; }
+  const st = api.state.project;
+
+  // 1) 纯重绘：固定时间反复 draw
+  api.setTime(1.2);
+  put('draw.idle.ms', timeIt(() => api.draw(), 40));
+
+  // 2) 拖动式换时间：每次 setTime 再 draw（等于拖动）
+  put('draw.scrub.ms', timeIt((i) => api.setTime(0.2 + i * 0.05 % 6), 60));
+
+  // 3) 无特效对照：把特效/调色/LUT 都关掉再量
+  const saved = [];
+  for (const tr of st.tracks) for (const c of tr.clips) {
+    saved.push([c, { effects: c.effects, grade: c.grade, chroma: c.chroma }]);
+    delete c.effects; delete c.grade; delete c.chroma;
+  }
+  api.setTime(1.2);
+  put('draw.bare.ms', timeIt(() => api.draw(), 40));
+  for (const [c, v] of saved) {
+    if (v.effects) c.effects = v.effects;
+    if (v.grade) c.grade = v.grade;
+    if (v.chroma) c.chroma = v.chroma;
+  }
+
+  // 4) 画布尺寸影响：量 1080p 画布
+  const cv = f.contentWindow.document.getElementById('tlCanvas');
+  const w0 = cv.width; const h0 = cv.height;
+  cv.width = 1920; cv.height = 1080;
+  api.setTime(1.2);
+  put('draw.1080p.ms', timeIt(() => api.draw(), 20));
+  cv.width = w0; cv.height = h0;
+
+  // 5) 每个活动片段数
+  put('clips.active', api.state.project.tracks.flatMap((tr) => tr.clips).filter((c) => 1.2 >= c.start && 1.2 < c.start + c.duration).length);
+
+  document.body.dataset.result = JSON.stringify(results);
+  document.getElementById('out').textContent = JSON.stringify(results);
+}
+main().catch((e) => { document.body.dataset.result = JSON.stringify({ error: String(e && e.message || e) }); });
+</script>
+</body>
+</html>

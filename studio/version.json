@@ -1,0 +1,6 @@
+{
+  "version": "1.0.4",
+  "updateUrl": "",
+  "downloadUrl": "",
+  "notes": "首个本地打包版：Electron 桌面壳 + 随包运行时。"
+}

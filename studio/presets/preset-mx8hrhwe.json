@@ -1,0 +1,22 @@
+{
+  "id": "preset-mx8hrhwe",
+  "name": "蓝调竖屏",
+  "preset": {
+    "captionStyle": "box",
+    "aspect": "9:16",
+    "fit": "cover",
+    "transition": {
+      "type": "wipe",
+      "duration": 0.7
+    },
+    "color": {
+      "brightness": 1.15,
+      "contrast": 1.1,
+      "saturation": 1.35
+    },
+    "curve": null,
+    "music": null,
+    "createdAt": "2026-12-04T04:36:32.990Z"
+  },
+  "savedAt": "2026-12-04T04:36:32.990Z"
+}
