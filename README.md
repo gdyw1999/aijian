@@ -52,8 +52,8 @@ ai剪 把这两件事拆开了：**模板解析和渲染走开源那套，界面
 
 到 [Releases](https://github.com/ql0423/aijian/releases) 下载：
 
-- `ai剪-Setup-x.y.z.exe` —— 安装版，写注册表和开始菜单
-- `ai剪-便携版-x.y.z.exe` —— 免安装，数据放在 exe 旁边
+- `aijian-Setup-x.y.z.exe` —— 安装版，写注册表和开始菜单
+- `aijian-portable-x.y.z.exe` —— 免安装，数据放在 exe 旁边
 
 ### 从源码跑
 
