@@ -529,7 +529,7 @@ export function buildExportArgs(project, outputPath, workDir, audioSources = new
     chains.push(
       `[${current}]drawtext=fontfile='${FONT}':textfile='${tf}':fontcolor=${st.color}@1.0:` +
       `fontsize=${size}:${borderEsc(st.border)}${st.box ? ':' + st.box : ''}:` +
-      `x=(w-text_w)/2:y=${y}-text_h/2:alpha='${alpha}':enable='between(t,${f(clip.start)},${f(clip.start + clip.duration)})'[${out}]`,
+      `x=(w-text_w)*${f(clip.x ?? 0.5)}:y=${y}-text_h/2:alpha='${alpha}':enable='between(t,${f(clip.start)},${f(clip.start + clip.duration)})'[${out}]`,
     );
     current = out;
 

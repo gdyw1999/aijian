@@ -20,6 +20,7 @@
     "appId": "com.aijian.desktop",
     "productName": "ai剪",
     "executableName": "aiJian",
+    "afterPack": "scripts/after-pack.js",
     "directories": {
       "output": "dist",
       "buildResources": "build"

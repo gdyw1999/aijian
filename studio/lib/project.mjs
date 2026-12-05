@@ -340,6 +340,7 @@ function normalizeClip(c) {
     clip.text2 = String(c.text2 ?? '');      // 译文（第二行）
     clip.size = clampNum(c.size ?? 64, 16, 200, 64);
     clip.color = String(c.color ?? '#ffffff');
+    clip.x = clampNum(c.x ?? 0.5, 0, 1, 0.5);   // 横向位置（0.5 = 居中），预览里拖动改这个
     clip.y = clampNum(c.y ?? 0.82, 0, 1, 0.82);
     if (CJK_OK.has(c.style)) clip.style = c.style;   // 单条字幕的样式覆盖
   } else if (clip.kind === 'sequence') {

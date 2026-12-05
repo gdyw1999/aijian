@@ -886,6 +886,7 @@ function setTime(t) {
   positionPlayhead();
   renderTransport();
   draw();
+  syncPreviewAudio(state.time, state.playing);
 }
 
 function positionPlayhead() {
@@ -2004,7 +2005,7 @@ function drawText(clip, W, H, track) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   const y = (clip.y ?? 0.82) * H + (kf.y ?? 0) * H;
-  const cx = W / 2 + (kf.x ?? 0) * W + mods.dx;
+  const cx = (clip.x ?? 0.5) * W + (kf.x ?? 0) * W + mods.dx;
   const st = styleOf(clip);
   if (Array.isArray(clip.words) && clip.words.length >= 2) {
     const ok = drawKaraoke(clip, W, H, size, cx, y, st);
@@ -2112,6 +2113,8 @@ function togglePlay() {
   else if (rafId) cancelAnimationFrame(rafId);
   renderTransport();
   draw();
+  // 播放/暂停都要让预览的声音跟着走：暂停立刻停，播放从当前播放头起
+  syncPreviewAudio(state.time, state.playing);
 }
 
 // ── 编辑操作 ────────────────────────────────────────
@@ -4279,3 +4282,250 @@ boot();
 
 
 
+
+// ═══════════════════════════════════════════════════════════
+// 预览声音 + 画面上直接点选/拖动（2026-12-05）
+// ═══════════════════════════════════════════════════════════
+
+// ── 预览声音：音频轨 + 视频片段自带的声音，跟着播放头走 ──
+var previewAudio = new Map();   // clipId -> HTMLAudioElement
+
+function audioUrlOf(src) {
+  return `/api/media/stream?path=${encodeURIComponent(src)}`;
+}
+
+function stopPreviewAudio() {
+  for (const el of previewAudio.values()) {
+    try { el.pause(); el.removeAttribute('src'); } catch { /* 忽略 */ }
+  }
+  previewAudio.clear();
+}
+
+function previewVolumeOf(track, clip) {
+  if (!track || !clip) return 0;
+  if (track.muted || clip.muted) return 0;
+  const anySolo = state.project.tracks.some((x) => x.solo);
+  if (anySolo && !track.solo) return 0;
+  return clamp(clip.volume ?? 1, 0, 1);
+}
+
+/** 当前时刻该出声的片段 */
+function audibleAt(t) {
+  const out = [];
+  if (!state.project) return out;
+  for (const track of state.project.tracks) {
+    for (const clip of track.clips) {
+      if (t < clip.start - 0.02 || t > clip.start + clip.duration) continue;
+      if (track.kind === 'audio') { out.push({ track, clip }); continue; }
+      if (clip.kind === 'video' && clip.src && !clip.muted) { out.push({ track, clip }); }
+    }
+  }
+  return out;
+}
+
+function syncPreviewAudio(t, playing) {
+  if (!previewAudio || !state.project) return;
+  if (!playing) { stopPreviewAudio(); return; }
+  const want = audibleAt(t);
+  const keep = new Set(want.map((x) => x.clip.id));
+  for (const [id, el] of [...previewAudio]) {
+    if (!keep.has(id)) { try { el.pause(); } catch { /* 忽略 */ } previewAudio.delete(id); }
+  }
+  for (const { track, clip } of want) {
+    const vol = previewVolumeOf(track, clip);
+    const offset = Math.max(0, (clip.in ?? 0) + (t - clip.start) * (clip.speed ?? 1));
+    let el = previewAudio.get(clip.id);
+    if (!el) {
+      if (vol <= 0 || !clip.src) continue;
+      el = new Audio(audioUrlOf(clip.src));
+      el.preload = 'auto';
+      el.volume = vol;
+      previewAudio.set(clip.id, el);
+      try { el.currentTime = offset; } catch { /* 元数据还没到 */ }
+      el.play().catch(() => { /* 用户没交互过就先静着 */ });
+      el.addEventListener('loadedmetadata', () => {
+        try { el.currentTime = Math.max(0, (clip.in ?? 0) + (state.time - clip.start)); } catch { /* 忽略 */ }
+      }, { once: true });
+      continue;
+    }
+    el.volume = vol;
+    if (vol <= 0) { if (!el.paused) el.pause(); continue; }
+    if (el.paused) {
+      try { el.currentTime = offset; } catch { /* 忽略 */ }
+      el.play().catch(() => { /* 忽略 */ });
+    } else if (Math.abs(el.currentTime - offset) > 0.4) {
+      try { el.currentTime = offset; } catch { /* 忽略 */ }
+    }
+  }
+}
+
+// ── 预览里点选 / 拖动 ─────────────────────────────────
+function previewTextMetrics(clip, W, H) {
+  const size = (clip.size ?? 64) * (H / 1080);
+  const font = `600 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.save();
+  ctx.font = font;
+  const lines = wrapText(clip.text ?? '', W * 0.86);
+  let w = 0;
+  for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
+  ctx.restore();
+  const lh = size * 1.3;
+  const cx = (clip.x ?? 0.5) * W;
+  const y = (clip.y ?? 0.82) * H;
+  const top = y - size * 0.92;
+  const height = (lines.length - 1) * lh + size * 1.32;
+  return { x: cx - w / 2 - size * 0.2, y: top, w: w + size * 0.4, h: height, size, lines, cx, bottom: y };
+}
+
+function previewVideoBox(clip, W, H) {
+  const tr = clip.transform ?? {};
+  const s = clamp(tr.scale ?? 1, 0.05, 4);
+  const w = W * s;
+  const h = H * s;
+  return { x: W / 2 - w / 2 + (tr.x ?? 0) * W, y: H / 2 - h / 2 + (tr.y ?? 0) * H, w, h };
+}
+
+function previewHitTest(x, y) {
+  const p = state.project;
+  if (!p) return null;
+  const W = canvas.width;
+  const H = canvas.height;
+  const t = state.time;
+  const live = (c) => t >= c.start - 0.01 && t <= c.start + c.duration;
+  // 字幕在最上层
+  for (const track of p.tracks.filter((tr) => tr.kind === 'text')) {
+    for (const clip of track.clips) {
+      if (!live(clip)) continue;
+      const b = previewTextMetrics(clip, W, H);
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { track, clip, box: b };
+    }
+  }
+  // 视频轨：上层优先
+  for (const track of p.tracks.filter((tr) => tr.kind === 'video')) {
+    for (const clip of track.clips) {
+      if (!live(clip) || !clip.src) continue;
+      const b = previewVideoBox(clip, W, H);
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { track, clip, box: b };
+    }
+  }
+  return null;
+}
+
+/** 在画面上叠一个「当前选中」的虚线框 */
+function drawPreviewSelection() {
+  const sel = selectedClip();
+  if (!sel) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  const t = state.time;
+  const { clip } = sel;
+  if (t < clip.start - 0.01 || t > clip.start + clip.duration) return;
+  const b = clip.kind === 'text' ? previewTextMetrics(clip, W, H) : previewVideoBox(clip, W, H);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(108,92,255,0.95)';
+  ctx.lineWidth = Math.max(2, W / 640);
+  ctx.setLineDash([W / 120, W / 220]);
+  ctx.strokeRect(b.x, b.y, b.w, b.h);
+  ctx.setLineDash([]);
+  // 四角小方块，暗示可以拖
+  const s = Math.max(6, W / 200);
+  ctx.fillStyle = 'rgba(108,92,255,0.95)';
+  for (const [cx, cy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
+    ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+  }
+  ctx.restore();
+}
+
+let previewDrag = null;
+
+function canvasPoint(ev) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (ev.clientX - rect.left) * (canvas.width / Math.max(1, rect.width)),
+    y: (ev.clientY - rect.top) * (canvas.height / Math.max(1, rect.height)),
+  };
+}
+
+canvas.addEventListener('pointerdown', (ev) => {
+  if (state.maskDraw || !state.project) return;
+  const { x, y } = canvasPoint(ev);
+  const hit = previewHitTest(x, y);
+  if (!hit) {
+    if (state.selected) { state.selected = null; renderTracks(); renderInspector(); draw(); }
+    return;
+  }
+  state.selected = { trackId: hit.track.id, clipId: hit.clip.id };
+  const clip = hit.clip;
+  previewDrag = {
+    clip, hit,
+    x0: x, y0: y,
+    cx: clip.x ?? 0.5, cy: clip.y ?? 0.82,
+    tx: clip.transform?.x ?? 0, ty: clip.transform?.y ?? 0,
+    moved: false,
+  };
+  try { canvas.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
+  canvas.style.cursor = 'grabbing';
+  renderTracks();
+  renderInspector();
+  draw();
+  ev.preventDefault();
+});
+
+canvas.addEventListener('pointermove', (ev) => {
+  if (!previewDrag) return;
+  const { x, y } = canvasPoint(ev);
+  const dx = x - previewDrag.x0;
+  const dy = y - previewDrag.y0;
+  if (!previewDrag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+  if (!previewDrag.moved) { snapshot(); previewDrag.moved = true; }
+  const clip = previewDrag.clip;
+  if (clip.kind === 'text') {
+    clip.x = clamp(previewDrag.cx + dx / canvas.width, 0.02, 0.98);
+    clip.y = clamp(previewDrag.cy + dy / canvas.height, 0.05, 0.98);
+  } else {
+    clip.transform = clip.transform ?? { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 };
+    clip.transform.x = clamp(previewDrag.tx + dx / canvas.width, -1, 1);
+    clip.transform.y = clamp(previewDrag.ty + dy / canvas.height, -1, 1);
+  }
+  draw();
+});
+
+canvas.addEventListener('pointerup', () => {
+  if (!previewDrag) return;
+  const moved = previewDrag.moved;
+  previewDrag = null;
+  canvas.style.cursor = '';
+  if (moved) {
+    renderTracks();
+    renderInspector();
+    save();
+    flash('已在画面上移动：位置记进工程了，导出也会跟着变');
+  }
+});
+
+window.addEventListener('pointerup', () => {
+  if (previewDrag) {
+    previewDrag = null;
+    canvas.style.cursor = '';
+  }
+});
+
+// 声音跟着暂停/停止走：切工程、初始化时先静音
+stopPreviewAudio();
+
+// 在 draw 之后叠选中框（不动原来的 draw）
+const __drawBase = draw;
+draw = function drawWithSelection() {
+  __drawBase();
+  drawPreviewSelection();
+};
+// 调试钩子：让自检脚本能看到预览音频的状态（不影响功能）
+setTimeout(() => {
+  if (!window.__aiJian) return;
+  window.__aiJian.previewAudio = previewAudio;
+  window.__aiJian.previewState = () => ({
+    count: previewAudio.size,
+    playing: [...previewAudio.values()].filter((a) => !a.paused).length,
+    vols: [...previewAudio.values()].map((a) => Math.round(a.volume * 100)),
+  });
+}, 400);
