@@ -91,8 +91,12 @@ check('新片段指向拖的那个素材', (data.drop?.added ?? 0) >= 1, JSON.st
 console.log('=== 点空白清空 ===');
 check('点空白后没有选中', !data.clickEmpty?.selected && data.clickEmpty?.extra === 0, JSON.stringify(data.clickEmpty));
 
-// 清掉测试工程
-rmSync(`${W}`, { recursive: true, force: true });
+// 清掉测试工程（预览/缩略图进程可能还攥着 .work 里的文件，清不掉不算测试失败）
+try {
+  rmSync(`${W}`, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+} catch (e) {
+  console.log(`（清理 .work 跳过：${e.code ?? e.message}）`);
+}
 try { await fetch(BASE + '/api/projects/p-it', { method: 'DELETE' }); } catch { /* 没这个接口也无所谓 */ }
 
 console.log(`\n交互测试通过 ${pass}，失败 ${fail}`);
