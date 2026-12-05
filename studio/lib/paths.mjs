@@ -1,6 +1,6 @@
 // 统一的路径解析：开发时是 E:\ai剪辑\studio，打包后是 <安装目录>\resources\studio。
 // 所有模块都从这里拿路径，不要再写死盘符。
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,6 +77,16 @@ export const EXTRA_DOWNLOADS = 'E:\\_Downloads';
 export const AUDIO_PY = join(AUDIO_RUNTIME_DIR, 'Scripts', 'python.exe');
 export const ASR_PY = join(ASR_RUNTIME_DIR, 'Scripts', 'python.exe');
 
+/** 版本号只认 studio/version.json，别再各处写死 */
+function readVersion() {
+  try {
+    const v = JSON.parse(readFileSync(join(STUDIO_DIR, 'version.json'), 'utf8'));
+    return String(v.version ?? '0.0.0');
+  } catch {
+    return '0.0.0';
+  }
+}
+
 /** 界面上给用户看的「本机路径」，由 /api/state 的 paths 字段交给前端 */
 export const ENV_INFO = {
   studioDir: STUDIO_DIR,
@@ -86,7 +96,7 @@ export const ENV_INFO = {
   ffmpeg: FFMPEG,
   /** electron：命令行要用 ELECTRON_RUN_AS_NODE；node：普通 node 脚本 */
   runtime: process.versions.electron ? 'electron' : 'node',
-  version: '1.0.0',
+  version: readVersion(),
 };
 
 /** 阿杜导演的 MCP 入口：开发机上用它的助手网关；打包后没有就退回不连 */

@@ -190,11 +190,12 @@ async function hsLoadSettings() {
     const mep = [
       `你现在是 ai剪 的剪辑助手。ai剪 跑在本机 ${origin}` + (id ? `，当前工程 id=${id}` : ''),
       '',
-      '读工程：',
-      `  curl "${origin}/api/editor/read${id ? `?id=${id}` : ''}"`,
+      '读工程（浏览器直接打开也行）：',
+      `  ${origin}/api/editor/read${id ? `?id=${id}` : ''}`,
       '',
-      '改工程：',
-      `  curl -X POST ${origin}/api/editor/apply -H "Content-Type: application/json" -d '{"id":"${id ?? '<工程ID>'}","ops":[{"name":"cut_head","params":{"seconds":2}}]}'`,
+      '改工程（Windows PowerShell 里整段粘进去就能跑）：',
+      `  $body = [Text.Encoding]::UTF8.GetBytes('{"id":"${id ?? '<工程ID>'}","ops":[{"name":"cut_head","params":{"seconds":2}}]}')`,
+      `  Invoke-RestMethod -Uri '${origin}/api/editor/apply' -Method Post -ContentType 'application/json; charset=utf-8' -Body $body`,
       '',
       '先读，再按我的要求写 ops 提交。',
     ].join('\n');
@@ -205,15 +206,21 @@ async function hsLoadSettings() {
           '把下面这段配成 MCP 服务器（stdio）：',
           JSON.stringify({
             mcpServers: {
-              aijian: { command: paths.nodeExe, args: [paths.mcpServer], env: { ELECTRON_RUN_AS_NODE: '1' } },
+              aijian: {
+                command: paths.nodeExe,
+                args: [paths.mcpServer],
+                env: { ELECTRON_RUN_AS_NODE: '1', AIJIAN_BASE: origin },
+              },
             },
           }, null, 2),
           '',
           mcpHint,
+          'AIJIAN_BASE 指向当前这个端口，端口顺延时不会连错。',
         ]
       : [
           '把下面这行配成 MCP 服务器（stdio）：',
           `"${paths?.nodeExe ?? 'node'}" "${paths?.mcpServer ?? ''}"`,
+          `并设置环境变量 AIJIAN_BASE=${origin}`,
           '',
           mcpHint,
         ]).join('\n');
@@ -230,7 +237,36 @@ async function hsLoadSettings() {
       edit.className = 'ghost small';
       edit.textContent = '编辑';
       edit.addEventListener('click', () => hsProviderForm(p));
-      row.append(edit);
+      // 真发一句话验一次：通了显示耗时和回话，不通把上游原话贴出来
+      const test = document.createElement('button');
+      test.className = 'ghost small';
+      test.textContent = '测试连接';
+      const status = document.createElement('span');
+      status.className = 'hs-probe';
+      test.addEventListener('click', async () => {
+        test.disabled = true;
+        test.textContent = '测试中…';
+        status.className = 'hs-probe';
+        status.textContent = '';
+        try {
+          const r = await hsApi('/api/providers/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ providerId: p.id }),
+          });
+          status.className = `hs-probe ${r.ok ? 'ok' : 'bad'}`;
+          status.textContent = r.ok
+            ? `✓ 通了（${r.ms}ms）：${String(r.text ?? '').replace(/\s+/g, ' ').slice(0, 60)}`
+            : `✗ 不通：${String(r.error ?? '').slice(0, 300)}`;
+        } catch (e) {
+          status.className = 'hs-probe bad';
+          status.textContent = `✗ 测试失败：${e.message}`;
+        } finally {
+          test.disabled = false;
+          test.textContent = '测试连接';
+        }
+      });
+      row.append(edit, test, status);
       list.append(row);
     }
   } catch (e) {
@@ -342,19 +378,35 @@ function hsInit() {
     dragDepth += 1;
     document.body.classList.add('hs-dragging');
   });
-  window.addEventListener('dragleave', () => {
+  const endDrag = () => { dragDepth = 0; document.body.classList.remove('hs-dragging'); };
+  window.addEventListener('dragleave', (e) => {
+    // 拖出窗口时 relatedTarget 为空，直接收；内部元素间移动才按深度算
+    if (!e.relatedTarget) { endDrag(); return; }
     dragDepth = Math.max(0, dragDepth - 1);
     if (!dragDepth) document.body.classList.remove('hs-dragging');
   });
   window.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  // 拖拽被系统取消（Esc、切窗口、拖到别的应用）时也要收
+  window.addEventListener('dragend', endDrag);
+  window.addEventListener('blur', endDrag);
   window.addEventListener('drop', (e) => {
+    // 不管这次拖的是什么，先把遮罩收掉，否则非模板文件会把界面卡住
+    endDrag();
     if (!e.dataTransfer?.files?.length) return;
     const file = [...e.dataTransfer.files].find((f) => /\.(motion|zip)$/i.test(f.name));
-    if (!file) return; // 普通素材交给时间线的导入逻辑
+    if (file) {
+      e.preventDefault();
+      hsOpenTemplateFile(file);
+      return;
+    }
+    // 首页拖进视频/音频：直接带去「从参考片剪同款」并开始分析（在剪辑台里拖就交给时间线导入）
+    const shell = $('#homeShell');
+    if (shell && shell.hidden) return;
+    const media = [...e.dataTransfer.files].find((f) => /\.(mp4|mov|mkv|m4v|webm|avi|flv|ts|mp3|wav|m4a|aac|flac)$/i.test(f.name));
+    if (!media) return;
     e.preventDefault();
-    dragDepth = 0;
-    document.body.classList.remove('hs-dragging');
-    hsOpenTemplateFile(file);
+    hsShowView('reference');
+    setTimeout(() => window.__reference?.openFile?.(media), 0);
   });
 
   $('#hsProviderForm')?.addEventListener('submit', hsSaveProvider);

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { runTurn } from './lib/agent.mjs';
+import { chat } from './lib/providers.mjs';
 import { callTool, engineState } from './lib/engine.mjs';
 import { describeProviders, loadSettings, saveSettings } from './lib/settings.mjs';
 import { analyze, inkBox, regionChange, toBrief } from './lib/reference.mjs';
@@ -87,11 +88,26 @@ function sendJson(res, code, body) {
   res.end(JSON.stringify(body));
 }
 
+// 从资源管理器「复制为路径」粘过来会带引号（含全角），ffprobe 会直接报 Invalid argument
+function cleanPath(p) {
+  return String(p ?? '').trim().replace(/^["'\u201c\u201d\u300c\u300d]+|["'\u201c\u201d\u300c\u300d]+$/g, '').trim();
+}
+
+/** 参考片相关的三条路都先确认文件在不在，不然 ffprobe 只会回一句 Illegal byte sequence */
+function requireFile(res, p) {
+  if (existsSync(p)) return true;
+  sendJson(res, 400, { error: `找不到这个文件：${p}` });
+  return false;
+}
+
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   if (!chunks.length) return {};
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  // 所有接口的 path 都在这里统一去引号，前端漏清也不会挂
+  if (body && typeof body.path === 'string') body.path = cleanPath(body.path);
+  return body;
 }
 
 async function readRaw(req) {
@@ -255,7 +271,11 @@ const server = createServer(async (req, res) => {
       const base = { current: info.version, configured: Boolean(configured), downloadUrl: info.downloadUrl ?? '' };
       if (!configured) return sendJson(res, 200, { ...base, latest: info.version, hasUpdate: false, note: '本地版没有配置在线更新源，当前就是随包的最新版。' });
       try {
-        const r = await fetch(configured, { signal: AbortSignal.timeout(8000), headers: { accept: 'application/json' } });
+        const r = await fetch(configured, {
+          signal: AbortSignal.timeout(8000),
+          // GitHub API 不带 User-Agent 会直接 403
+          headers: { accept: 'application/json', 'user-agent': 'aijian-update-check' },
+        });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const remote = await r.json();
         // 兼容两种来源：自家 version.json（version/notes/url）和 GitHub Releases API（tag_name/body/html_url）
@@ -724,6 +744,8 @@ const server = createServer(async (req, res) => {
       if (body.providerPatches && typeof body.providerPatches === 'object') {
         delete patch.providerPatches;
         const known = new Set(current.providers.map((p) => p.id));
+      // 新增供应商时 patch.providers 还是 undefined，先铺平再 push
+      if (!Array.isArray(patch.providers)) patch.providers = [...current.providers];
         patch.providers = current.providers.map((p) => {
           const incoming = body.providerPatches[p.id];
           return incoming ? { ...p, ...incoming } : p;
@@ -739,18 +761,42 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, { providers: describeProviders(), defaultProvider: loadSettings().defaultProvider });
     }
 
+    // 设置页的「测试连接」：真发一句最小的话，上游回什么就报什么，不许假装成功
+    if (req.method === 'POST' && pathname === '/api/providers/test') {
+      const body = await readBody(req);
+      const providerId = body.providerId ?? loadSettings().defaultProvider;
+      const started = Date.now();
+      try {
+        const reply = await chat(providerId, [{ role: 'user', content: '回复两个字：可用' }], []);
+        return sendJson(res, 200, {
+          ok: true,
+          ms: Date.now() - started,
+          text: String(reply.text ?? '').slice(0, 200),
+          model: reply.rawMessage?.model ?? null,
+        });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, ms: Date.now() - started, error: e.message });
+      }
+    }
+
     // ── 参考片分析 ────────────────────────────────
     if (req.method === 'POST' && pathname === '/api/reference/analyze') {
       const body = await readBody(req);
       if (!body.path) return sendJson(res, 400, { error: '缺少 path' });
-      const result = await analyze(body.path, { at: body.at ?? [2, 5, 8] });
-      lastAnalysis = { path: body.path, at: Date.now(), result };
-      return sendJson(res, 200, { result, brief: toBrief(result) });
+      if (!requireFile(res, body.path)) return;
+      try {
+        const result = await analyze(body.path, { at: body.at ?? [2, 5, 8] });
+        lastAnalysis = { path: body.path, at: Date.now(), result };
+        return sendJson(res, 200, { result, brief: toBrief(result) });
+      } catch (e) {
+        return sendJson(res, 400, { error: `读不出这条片子：${e.message}` });
+      }
     }
 
     if (req.method === 'POST' && pathname === '/api/reference/scaffold') {
       const body = await readBody(req);
       if (!body.path) return sendJson(res, 400, { error: '缺少 path' });
+      if (!requireFile(res, body.path)) return;
       const cached = lastAnalysis && lastAnalysis.path === body.path && Date.now() - lastAnalysis.at < 5 * 60_000;
       const result = cached ? lastAnalysis.result : await analyze(body.path, {});
       if (!cached) lastAnalysis = { path: body.path, at: Date.now(), result };
@@ -776,6 +822,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/reference/timeline') {
       const body = await readBody(req);
       if (!body.path) return sendJson(res, 400, { error: '缺少 path' });
+      if (!requireFile(res, body.path)) return;
       const info = await probeMedia(body.path);
       if (!info.ok) return sendJson(res, 400, { error: info.error ?? '读不出媒体信息' });
       const duration = Number(info.duration) || 0;

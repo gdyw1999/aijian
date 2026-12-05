@@ -84,12 +84,12 @@
           <label>Provider ID<input name="providerId" placeholder="acme-gateway" autocomplete="off" /></label>
           <small class="hint">以小写字母开头的标识，在请求中唯一标识该供应商。</small>
           <label>显示名称<input name="label" placeholder="显示名称" /></label>
-          <label>API 地址<input name="baseURL" placeholder="https://gateway.example/v1" /></label>
+          <label>API 地址<input name="baseURL" placeholder="https://api.deepseek.com 或 https://api.deepseek.com/anthropic" /></label>
           <label>API 协议
             <select name="kind">
-              <option value="openai">OpenAI Chat Completions</option>
-              <option value="anthropic">Anthropic Messages</option>
-              <option value="gemini">Gemini</option>
+              <option value="openai">OpenAI Chat Completions（POST /chat/completions）</option>
+              <option value="anthropic">Anthropic Messages（POST /v1/messages）</option>
+              <option value="gemini">Gemini（OpenAI 兼容端点，自动补 /openai）</option>
             </select>
           </label>
           <label>API 密钥<input name="apiKey" type="password" placeholder="输入 API 密钥" /></label>
@@ -161,7 +161,7 @@
     <div class="messages" id="messages">
       <article class="msg assistant">
         <div class="who">阿杜助教</div>
-        <div class="bubble">
+        <div class="bubble" id="chatHint">
           说你想剪成什么样，我直接改时间线。<br />
           默认是<b>演练模式</b>——它真会读写工程，但不花模型的钱。试试「剪掉开头 2 秒」。
         </div>
@@ -239,8 +239,10 @@
   <aside class="panel">
     <div class="panel-head"><h2>参考片</h2></div>
     <div class="panel-body">
-      <p class="hint">粘一条参考片的完整路径。分析会给画布、帧率、时长和镜头切点；也可以直接切进时间线。</p>
+      <p class="hint">把视频拖进这个页面（或拖进首页），会自动读出画布/帧率/切点；也可以点下面选文件，或者直接粘完整路径。</p>
       <input id="refPath" type="text" placeholder="D:\...\reference.mp4" style="width:100%;margin:10px 0" />
+      <input id="refFile" type="file" accept="video/*,audio/*,.mp4,.mov,.mkv,.m4v,.webm,.avi,.flv,.ts" hidden />
+      <button class="ghost" id="refPick" style="width:100%;margin-bottom:8px">选择视频文件…</button>
       <button id="refAnalyze" style="width:100%">分析这条片子</button>
       <button class="ghost" id="refTimeline2" style="width:100%;margin-top:8px">直接切进时间线</button>
 
@@ -255,8 +257,8 @@
 
   <section class="workshop">
     <div id="refEmpty" class="empty">
-      <p>左边粘一条参考片路径，点「分析」。</p>
-      <p class="hint">会给出：画布/帧率/时长、切点判读、清晰带位置与稳定度。</p>
+      <p>把参考片拖进来，或点左边「选择视频文件」。</p>
+      <p class="hint">会给出：画布/帧率/时长、切点判读、清晰带位置与稳定度；再点「切进时间线」就能照它的节奏剪。</p>
     </div>
 
     <div id="refMain" hidden>

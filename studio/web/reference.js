@@ -21,7 +21,7 @@ function fact(label, value, tone = '') {
 }
 
 async function analyze() {
-  const path = $('#refPath').value.trim();
+  const path = refPathValue();
   if (!path) return;
   $('#refEmpty').innerHTML = '<p>正在体检…</p>';
   $('#refEmpty').hidden = false;
@@ -65,7 +65,7 @@ async function analyze() {
 }
 
 async function region() {
-  const path = $('#refPath').value.trim();
+  const path = refPathValue();
   const roi = $('#refRoi').value.trim();
   if (!path || !roi) return;
   const parts = roi.split(',').map(Number);
@@ -89,7 +89,7 @@ async function region() {
 }
 
 async function scaffold() {
-  const path = $('#refPath').value.trim();
+  const path = refPathValue();
   if (!path) return;
   const btn = $('#refScaffold');
   const withAsr = $('#refAsr')?.checked ?? false;
@@ -118,7 +118,7 @@ async function scaffold() {
 }
 // 参考片 → ai剪 自己的时间线工程：按镜头切好铺进轨道，直接进剪辑台改
 async function toTimeline() {
-  const path = $('#refPath').value.trim();
+  const path = refPathValue();
   if (!path) {
     $('#refBrief').textContent = '先在左边填参考片的完整路径。';
     return;
@@ -149,28 +149,81 @@ function toChat() {
   input.focus();
 }
 
+// Windows「复制为路径」会带引号（还有全角引号），直接丢给 ffprobe 会 Invalid argument
+function refPathValue() {
+  return $('#refPath').value.trim().replace(/^["'\u201c\u201d\u300c\u300d]+|["'\u201c\u201d\u300c\u300d]+$/g, '').trim();
+}
+
+// Electron 32 起 File.path 没了，真实路径只能从 preload 的 webUtils 拿
+function filePathOf(file) {
+  if (!file) return '';
+  try {
+    return window.aijian?.pathForFile?.(file) || file.path || '';
+  } catch {
+    return file.path || '';
+  }
+}
+
+// 没有真实路径（比如用浏览器开 http://127.0.0.1:7717）时，把文件传到服务端，用落地那份分析
+async function uploadForAnalyze(file) {
+  const res = await fetch(`/api/media/upload?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: await file.arrayBuffer(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.path) throw new Error(data.error ?? `上传失败 HTTP ${res.status}`);
+  return data.path;
+}
+
+// 拖进来 / 选进来一个文件：有路径直接分析，没路径先上传再分析
+async function openFile(file) {
+  if (!file) return;
+  const p = filePathOf(file);
+  if (p) {
+    $('#refPath').value = p;
+    $('#refPath').dispatchEvent(new Event('input'));
+    await analyze();
+    return;
+  }
+  $('#refEmpty').innerHTML = `<p>正在读取「${escapeHtml(file.name)}」…</p>`;
+  $('#refEmpty').hidden = false;
+  $('#refMain').hidden = true;
+  try {
+    $('#refPath').value = await uploadForAnalyze(file);
+    await analyze();
+  } catch (e) {
+    $('#refEmpty').innerHTML = `<p>读取失败：${escapeHtml(e.message)}</p>`;
+  }
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+window.__reference = { openFile };
+
 $('#refAnalyze').addEventListener('click', analyze);
 $('#refTimeline').addEventListener('click', toTimeline);
 $('#refTimeline2')?.addEventListener('click', toTimeline);
+$('#refPick')?.addEventListener('click', () => $('#refFile').click());
+$('#refFile')?.addEventListener('change', (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (f) openFile(f);
+});
 
-// 直接把视频拖进参考片页：填路径 + 自动分析（Electron 下 File.path 可用）
+// 直接把视频拖进参考片页：读路径 + 自动分析
 const refView = document.querySelector('#view-reference');
 if (refView) {
   refView.addEventListener('dragover', (e) => { e.preventDefault(); refView.classList.add('drop-hot'); });
   refView.addEventListener('dragleave', () => refView.classList.remove('drop-hot'));
-  refView.addEventListener('drop', (e) => {
+  refView.addEventListener('drop', async (e) => {
     e.preventDefault();
     refView.classList.remove('drop-hot');
-    const f = e.dataTransfer?.files?.[0];
-    const p = f?.path ?? '';
-    if (!p) { $('#refBrief').textContent = '读不到文件路径，请手动粘贴完整路径。'; return; }
-    $('#refPath').value = p;
-    $('#refPath').dispatchEvent(new Event('input'));
-    analyze();
+    const files = [...(e.dataTransfer?.files ?? [])];
+    const media = files.find((f) => /\.(mp4|mov|mkv|m4v|webm|avi|flv|ts|mp3|wav|m4a|aac|flac)$/i.test(f.name)) ?? files[0];
+    if (media) await openFile(media);
   });
 }
 $('#refRegion').addEventListener('click', region);

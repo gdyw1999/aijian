@@ -53,9 +53,24 @@ async function boot() {
     } else {
       setStatus('bad', '引擎未连（阿杜没运行？）');
     }
+    paintHint();
   } catch (e) {
     setStatus('bad', `连不上本地服务：${e.message}`);
   }
+}
+
+/** 对话页的欢迎语要说实话：接的是演练模式，还是某个真模型 */
+function paintHint() {
+  const box = $('#chatHint');
+  if (!box) return;
+  const p = state.providers.find((x) => x.id === state.providerId);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  if (!p || (p.kind ?? 'openai') === 'mock') {
+    box.innerHTML = '说你想剪成什么样，我直接改时间线。<br />默认是<b>演练模式</b>——它真会读写工程，但不花模型的钱。试试「剪掉开头 2 秒」。';
+    return;
+  }
+  box.innerHTML = `说你想剪成什么样，我直接改时间线。<br />现在接的是<b>${esc(p.label)}</b>${p.model ? `（${esc(p.model)}）` : ''}` +
+    `${p.hasKey === false ? '，但还没填密钥' : ''}——它会自己读工程、写操作。换模型在顶栏下拉或「助手设置」里。`;
 }
 
 /** 顶栏模型选择框：显示用户自己填的模型名 */

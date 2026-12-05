@@ -6,6 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 const PRODUCT = 'ai剪';
+const PKG = require('./package.json');
 app.setName(PRODUCT);
 // 系统是浅色时，原生标题栏和窗口边框会是白的，跟深色界面割裂
 nativeTheme.themeSource = 'dark';
@@ -160,7 +161,7 @@ function buildMenu() {
           click: () => dialog.showMessageBox(win, {
             type: 'info',
             title: `关于 ${PRODUCT}`,
-            message: `${PRODUCT} 1.0.0`,
+            message: `${PRODUCT} ${PKG.version}`,
             detail: `本地运行，素材不出机器。\n数据目录：${dataHome}`,
             buttons: ['好'],
           }),
@@ -190,6 +191,8 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // 拖进来的文件要拿真实路径（Electron 32+ 只能走 webUtils），见 preload.js
+      preload: path.join(__dirname, 'preload.js'),
     },
   });
 

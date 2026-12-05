@@ -21,16 +21,48 @@ export function systemMessage() {
   return { role: 'system', content: SYSTEM_PROMPT };
 }
 
+/** 供应商地址归一化：去掉结尾斜杠和误贴进来的具体路径 */
+function baseFor(provider) {
+  return String(provider.baseURL ?? '')
+    .trim()
+    .replace(/\/(chat\/completions|v1\/messages|messages)\/?$/i, '')
+    .replace(/\/+$/, '');
+}
+
+/**
+ * 实际走哪套协议：
+ * - anthropic：DeepSeek 的 /anthropic、Claude 官方等，走 POST {base}/v1/messages
+ * - 其余（openai / gemini）：OpenAI Chat Completions 兼容端点；Gemini 自动补 /openai
+ */
+function protocolOf(provider) {
+  const kind = String(provider.kind ?? 'openai').toLowerCase();
+  if (kind === 'anthropic') return 'anthropic';
+  return 'openai';
+}
+
+function openaiBase(provider) {
+  let base = baseFor(provider);
+  if (String(provider.kind ?? '').toLowerCase() === 'gemini' && !/\/openai$/i.test(base)) {
+    base = `${base.replace(/\/v1beta$|\/v1$/i, '')}/v1beta/openai`;
+  }
+  return base;
+}
+
 export async function chat(providerId, messages, tools) {
   const settings = loadSettings();
   const provider = settings.providers.find((p) => p.id === providerId);
   if (!provider) throw new Error(`未知助手：${providerId}`);
 
-  if (provider.kind === 'mock') return mockChat(messages, tools);
+  if ((provider.kind ?? 'openai') === 'mock') return mockChat(messages, tools);
 
   const key = resolveKey(provider);
   if (!key) throw new Error(`${provider.label} 还没配置钥匙`);
 
+  if (protocolOf(provider) === 'anthropic') return anthropicChat(provider, key, messages, tools);
+  return openaiChat(provider, key, messages, tools);
+}
+
+async function openaiChat(provider, key, messages, tools) {
   const body = {
     model: provider.model,
     messages,
@@ -41,7 +73,7 @@ export async function chat(providerId, messages, tools) {
     body.tool_choice = 'auto';
   }
 
-  const res = await fetch(`${provider.baseURL.replace(/\/$/, '')}/chat/completions`, {
+  const res = await fetch(`${openaiBase(provider)}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -64,6 +96,92 @@ export async function chat(providerId, messages, tools) {
     })),
     rawMessage: message,
   };
+}
+
+/** Anthropic Messages：请求/回包格式跟 OpenAI 完全不一样，这里做双向翻译 */
+async function anthropicChat(provider, key, messages, tools) {
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => String(m.content ?? ''))
+    .join('\n\n');
+
+  const body = {
+    model: provider.model,
+    max_tokens: Number(provider.maxTokens) > 0 ? Number(provider.maxTokens) : 4096,
+    temperature: 0.3,
+    messages: toAnthropicMessages(messages),
+  };
+  if (system) body.system = system;
+  if (tools?.length) {
+    body.tools = tools.map((t) => ({
+      name: t.function?.name ?? t.name,
+      description: t.function?.description ?? t.description ?? '',
+      input_schema: t.function?.parameters ?? t.input_schema ?? { type: 'object', properties: {} },
+    }));
+    body.tool_choice = { type: 'auto' };
+  }
+
+  const res = await fetch(`${baseFor(provider)}/v1/messages`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`${provider.label} 返回 ${res.status}: ${text.slice(0, 300)}`);
+  }
+  const data = await res.json();
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  return {
+    text: blocks.filter((b) => b.type === 'text').map((b) => b.text).join(''),
+    toolCalls: blocks
+      .filter((b) => b.type === 'tool_use')
+      .map((b) => ({ id: b.id, name: b.name, args: b.input ?? {} })),
+    rawMessage: { role: 'assistant', content: blocks },
+  };
+}
+
+/** OpenAI 形状的历史 → Anthropic 形状；连续的工具结果要合进同一条 user 消息 */
+function toAnthropicMessages(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (!m || m.role === 'system') continue;
+    if (m.role === 'user') {
+      out.push({ role: 'user', content: String(m.content ?? '') });
+      continue;
+    }
+    if (m.role === 'assistant') {
+      const content = [];
+      if (m.content) content.push({ type: 'text', text: String(m.content) });
+      for (const tc of m.tool_calls ?? []) {
+        content.push({
+          type: 'tool_use',
+          id: tc.id,
+          name: tc.function?.name ?? tc.name,
+          input: tc.function?.arguments
+            ? safeParse(tc.function.arguments)
+            : (tc.args ?? {}),
+        });
+      }
+      out.push({ role: 'assistant', content: content.length ? content : '' });
+      continue;
+    }
+    if (m.role === 'tool') {
+      const block = {
+        type: 'tool_result',
+        tool_use_id: m.tool_call_id,
+        content: String(m.content ?? ''),
+      };
+      const prev = out[out.length - 1];
+      if (prev && prev.role === 'user' && Array.isArray(prev.content)) prev.content.push(block);
+      else out.push({ role: 'user', content: [block] });
+    }
+  }
+  return out;
 }
 
 function safeParse(text) {
