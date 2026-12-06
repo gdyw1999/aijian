@@ -144,7 +144,22 @@ function syncAspectControls() {
   if (f) f.value = state.project?.fit ?? 'contain';
 }
 
+function normalizeStarts(p) {
+  // 任何片段落到 0 秒之前，整条时间线右移回来（保持片段间的相对关系）
+  const minStart = Math.min(0, ...(p.tracks ?? []).flatMap((tr) => (tr.clips ?? []).map((c) => c.start ?? 0)));
+  if (minStart < 0) {
+    const shift = -minStart;
+    for (const tr of p.tracks ?? []) {
+      for (const c of tr.clips ?? []) c.start = Math.round((c.start + shift) * 1000) / 1000;
+    }
+    for (const m of p.markers ?? []) m.t = Math.round((m.t + shift) * 1000) / 1000;
+    console.info('已把负时间片段整体右移', shift, '秒');
+  }
+  return p;
+}
+
 function setProject(p) {
+  normalizeStarts(p);
   state.project = p;
   state.time = 0;
   state.selected = null;
