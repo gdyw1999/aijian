@@ -402,6 +402,33 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 就地改名输入框：轨道名 / 片段名共用 */
+.tl-inline-edit {
+  position: absolute;
+  z-index: 20;
+  border: 1px solid var(--accent);
+  background: #14141c;
+  color: var(--ink);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 6px;
+  outline: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
+}
+.tl-track-label .tl-inline-edit {
+  left: 4px;
+  right: 4px;
+  top: 3px;
+  width: auto;
+}
+.tl-clip .tl-inline-edit {
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: auto;
+}
+
 /* 轨道右键菜单 */
 .tl-menu {
   position: fixed;

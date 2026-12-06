@@ -517,8 +517,13 @@ function renderTracks() {
     const label = document.createElement('div');
     label.className = 'tl-track-label';
     label.innerHTML = `<span>${escapeHtml(track.name)}${track.locked ? ' <i class="tl-lock">🔒</i>' : ''}</span>`;
-    label.title = '右键：锁定 / 插入轨 / 删除轨';
+    label.title = '右键：锁定 / 插入轨 / 删除轨 · 双击改名';
     label.addEventListener('contextmenu', (e) => { e.preventDefault(); openTrackMenu(e, track); });
+    label.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      renameTrack(track, label);
+    });
     if (track.kind === 'text') {
       const btn = document.createElement('button');
       btn.className = 'ghost tiny';
@@ -711,6 +716,7 @@ function openTrackMenu(e, track) {
     });
   }
   sep();
+  item('重命名轨道…', () => renameTrack(track, document.querySelector(`.tl-track[data-track-id="${track.id}"] .tl-track-label`)));
   item('在上方插入一条轨', () => insertTrackNear(track, 'above'));
   item('在下方插入一条轨', () => insertTrackNear(track, 'below'));
   sep();
@@ -736,6 +742,71 @@ function bindTrackMenuDismiss() {
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTrackMenu(); });
 }
 bindTrackMenuDismiss();
+
+// ── 就地改名（轨道名 / 片段名）─────────────────────
+/** 在元素上方浮一个输入框：Enter 提交、Esc 取消、失焦提交 */
+function inlineEdit(anchor, { value, maxLength = 24, onCommit }) {
+  const old = anchor.querySelector('.tl-inline-edit');
+  old?.remove();
+  const input = document.createElement('input');
+  input.className = 'tl-inline-edit';
+  input.value = value ?? '';
+  input.maxLength = maxLength;
+  input.spellcheck = false;
+  anchor.append(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const next = input.value.trim();
+    input.remove();
+    if (commit) onCommit(next);
+  };
+  input.addEventListener('pointerdown', (e) => e.stopPropagation());
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  return input;
+}
+
+/** 改轨道名 */
+function renameTrack(track, anchorEl) {
+  inlineEdit(anchorEl, {
+    value: track.name,
+    maxLength: 24,
+    onCommit: (next) => {
+      if (!next || next === track.name) return;
+      snapshot();
+      track.name = next.slice(0, 24);
+      renderAll();
+      save();
+      flash(`轨道改名为「${track.name}」`);
+    },
+  });
+}
+
+/** 改片段名（字幕改的是字幕文字） */
+function renameClip(clip, anchorEl) {
+  const isText = clip.kind === 'text';
+  const current = isText ? (clip.text ?? '') : (clip.label ?? '');
+  inlineEdit(anchorEl, {
+    value: current,
+    maxLength: isText ? 200 : 60,
+    onCommit: (next) => {
+      if (next === current) return;
+      snapshot();
+      if (isText) clip.text = next;
+      else clip.label = next || (clip.src ? String(clip.src).split(/[\\/]/).pop() : '片段');
+      renderAll();
+      save();
+    },
+  });
+}
 
 // ── 片段：剪贴板 / 批量操作 / 右键菜单 ─────────────
 let clipClipboard = null;
@@ -1024,6 +1095,11 @@ function buildClipEl(track, clip) {
     e.stopPropagation();
     openClipMenu(e, track, clip);
   });
+  el.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    renameClip(clip, el);
+  });
   return el;
 }
 
@@ -1283,6 +1359,7 @@ function trackRowAt(clientY) {
 
 function dragEnd() {
   const d = state.dragging;
+  const moved = Boolean(d?.snapped);
   // 跨轨放下：从原轨摘下来挂到目标轨（同类型才允许）
   if (d?.mode === 'move' && d.dropTrack && d.dropTrack !== d.track && clipFitsTrack(d.clip, d.dropTrack)) {
     const i = d.track.clips.indexOf(d.clip);
@@ -1303,12 +1380,25 @@ function dragEnd() {
   hideDragTip();
   draw();   // 松手补一帧全质量
   document.body.classList.remove('tl-dragging');
-  if (state.project) {
-    for (const t of state.project.tracks) t.clips.sort((a, b) => a.start - b.start);
-    growDuration();
-    renderAll();
-    save();
+  if (!state.project) return;
+
+  if (!moved) {
+    // 只是点了一下：只更新选中样式，不重建 DOM。
+    // 重建的话第二次点击会落在新元素上，dblclick 永远不触发（双击改名就废了）
+    const sel = selectedClip();
+    for (const el of document.querySelectorAll('.tl-clip')) {
+      const id = el.dataset.clipId;
+      el.classList.toggle('on', id === sel?.clip.id);
+      el.classList.toggle('extra', state.extra.has(id));
+    }
+    renderInspector();
+    return;
   }
+
+  for (const t of state.project.tracks) t.clips.sort((a, b) => a.start - b.start);
+  growDuration();
+  renderAll();
+  save();
 }
 
 // ── 播放头 ──────────────────────────────────────────
