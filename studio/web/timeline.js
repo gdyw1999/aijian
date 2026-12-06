@@ -601,6 +601,13 @@ function buildClipEl(track, clip) {
   el.style.width = `${Math.max(6, clip.duration * state.zoom)}px`;
   el.dataset.clipId = clip.id;
 
+  // 视频/图片片段：左边挂一张缩略帧，条状重复，做出「胶片」的感觉
+  if (clip.kind !== 'text' && clip.kind !== 'audio' && clip.src) {
+    const strip = document.createElement('i');
+    strip.className = 'tl-clip-thumbs';
+    strip.style.backgroundImage = 'url(/api/media/thumb?w=160&path=' + encodeURIComponent(clip.src) + ')';
+    el.append(strip);
+  }
   const name = clip.kind === 'text' ? clip.text : clip.label;
   const speedTag = clip.speed && clip.speed !== 1 ? `<i class="tl-badge">${clip.freeze ? '定格' : clip.reversed ? '倒放' : clip.speed + '×'}</i>` : '';
   const keyTag = (clip.keys?.length ?? 0) > 0 ? `<i class="tl-badge tk">◆${clip.keys.length}</i>` : '';
