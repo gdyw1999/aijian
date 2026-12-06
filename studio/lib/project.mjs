@@ -389,6 +389,13 @@ export function normalizeProject(input) {
       clips,
     });
   }
+  // 有片段被推到 0 秒之前（裁剪、删除、助手改时间线都可能），整条线往右挪回来
+  const minStart = Math.min(0, ...project.tracks.flatMap((tr) => tr.clips.map((c) => c.start ?? 0)));
+  if (minStart < 0) {
+    for (const tr of project.tracks) {
+      for (const c of tr.clips) c.start = Math.round((c.start - minStart) * 1000) / 1000;
+    }
+  }
   if (!project.tracks.length) project.tracks = base.tracks;
 
   // 嵌套序列
