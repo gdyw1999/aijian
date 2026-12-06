@@ -5311,6 +5311,13 @@ function previewVideoBox(clip, W, H) {
   return { x: W / 2 - w / 2 + (tr.x ?? 0) * W, y: H / 2 - h / 2 + (tr.y ?? 0) * H, w, h };
 }
 
+/** 画面上这块片段实际占的矩形：画中画就是那个小框，其它按变换/字幕算 */
+function previewBoxOf(clip, W, H) {
+  const pip = pipRect(clip, W, H);
+  if (pip) return { x: pip.x, y: pip.y, w: pip.w, h: pip.h, pip: true };
+  return clip.kind === 'text' ? previewTextMetrics(clip, W, H) : previewVideoBox(clip, W, H);
+}
+
 function previewHitTest(x, y) {
   const p = state.project;
   if (!p) return null;
@@ -5330,7 +5337,7 @@ function previewHitTest(x, y) {
   for (const track of p.tracks.filter((tr) => tr.kind === 'video')) {
     for (const clip of track.clips) {
       if (!live(clip) || !clip.src) continue;
-      const b = previewVideoBox(clip, W, H);
+      const b = previewBoxOf(clip, W, H);
       if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { track, clip, box: b };
     }
   }
@@ -5346,7 +5353,7 @@ function drawPreviewSelection() {
   const t = state.time;
   const { clip } = sel;
   if (t < clip.start - 0.01 || t > clip.start + clip.duration) return;
-  const b = clip.kind === 'text' ? previewTextMetrics(clip, W, H) : previewVideoBox(clip, W, H);
+  const b = previewBoxOf(clip, W, H);
   ctx.save();
   ctx.strokeStyle = 'rgba(108,92,255,0.95)';
   ctx.lineWidth = Math.max(2, W / 640);
@@ -5358,6 +5365,17 @@ function drawPreviewSelection() {
   ctx.fillStyle = 'rgba(108,92,255,0.95)';
   for (const [cx, cy] of [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) {
     ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+  }
+  // 画中画标一下，免得和整帧拖动混淆
+  if (b.pip) {
+    const fs = Math.max(12, W / 68);
+    ctx.font = `${fs}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const label = '画中画 · 拖框移动 / 拖角缩放';
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(12,12,20,.82)';
+    ctx.fillRect(b.x, Math.max(0, b.y - fs * 1.7), tw + fs * 0.9, fs * 1.5);
+    ctx.fillStyle = 'rgba(220,216,255,.95)';
+    ctx.fillText(label, b.x + fs * 0.45, Math.max(fs, b.y - fs * 0.6));
   }
   ctx.restore();
 }
@@ -5372,9 +5390,62 @@ function canvasPoint(ev) {
   };
 }
 
+/** 画中画的四角把手：允许抓在框外一点，贴着画布边缘也抓得住 */
+function pipCornerAt(rect, x, y, W) {
+  if (!rect) return null;
+  const s = Math.max(10, W / 150);
+  const near = (px, py) => Math.abs(x - px) <= s && Math.abs(y - py) <= s;
+  if (near(rect.x, rect.y)) return 'nw';
+  if (near(rect.x + rect.w, rect.y)) return 'ne';
+  if (near(rect.x, rect.y + rect.h)) return 'sw';
+  if (near(rect.x + rect.w, rect.y + rect.h)) return 'se';
+  return null;
+}
+
+/** 悬停时光标提示：画中画可移动 / 可缩放 */
+function updateCanvasCursor(x, y) {
+  if (state.maskDraw) { canvas.style.cursor = 'crosshair'; return; }
+  const W = canvas.width;
+  const H = canvas.height;
+  // 选中画中画的把手优先
+  const sel = selectedClip();
+  if (sel) {
+    const pip = pipRect(sel.clip, W, H);
+    const corner = pipCornerAt(pip, x, y, W);
+    if (corner) { canvas.style.cursor = corner === 'ne' || corner === 'sw' ? 'nesw-resize' : 'nwse-resize'; return; }
+  }
+  const hit = previewHitTest(x, y);
+  if (!hit) { canvas.style.cursor = ''; return; }
+  const pip = pipRect(hit.clip, W, H);
+  if (!pip) { canvas.style.cursor = 'grab'; return; }
+  const corner = pipCornerAt(pip, x, y, W);
+  canvas.style.cursor = corner ? (corner === 'ne' || corner === 'sw' ? 'nesw-resize' : 'nwse-resize') : 'move';
+}
+
 canvas.addEventListener('pointerdown', (ev) => {
   if (state.maskDraw || !state.project) return;
   const { x, y } = canvasPoint(ev);
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // 1) 先判把手：选中的画中画，四角可以抓在框外一点点
+  const sel = selectedClip();
+  const selPip = sel ? pipRect(sel.clip, W, H) : null;
+  const corner = pipCornerAt(selPip, x, y, W);
+  if (sel && corner) {
+    previewDrag = {
+      clip: sel.clip, hit: { track: sel.track, clip: sel.clip },
+      mode: 'pip-resize', corner,
+      x0: x, y0: y, f0: { ...sel.clip.frame },
+      moved: false,
+    };
+    try { canvas.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
+    canvas.style.cursor = 'nwse-resize';
+    ev.preventDefault();
+    return;
+  }
+
+  // 2) 普通命中
   const hit = previewHitTest(x, y);
   if (!hit) {
     if (state.selected) { state.selected = null; renderTracks(); renderInspector(); draw(); }
@@ -5382,15 +5453,18 @@ canvas.addEventListener('pointerdown', (ev) => {
   }
   state.selected = { trackId: hit.track.id, clipId: hit.clip.id };
   const clip = hit.clip;
+  const pip = pipRect(clip, W, H);
+  const mode = pip ? 'pip-move' : 'pan';
   previewDrag = {
-    clip, hit,
+    clip, hit, mode, corner: null,
     x0: x, y0: y,
+    f0: clip.frame ? { ...clip.frame } : null,
     cx: clip.x ?? 0.5, cy: clip.y ?? 0.82,
     tx: clip.transform?.x ?? 0, ty: clip.transform?.y ?? 0,
     moved: false,
   };
   try { canvas.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
-  canvas.style.cursor = 'grabbing';
+  canvas.style.cursor = mode === 'pan' ? 'grabbing' : 'move';
   renderTracks();
   renderInspector();
   draw();
@@ -5398,13 +5472,50 @@ canvas.addEventListener('pointerdown', (ev) => {
 });
 
 canvas.addEventListener('pointermove', (ev) => {
-  if (!previewDrag) return;
   const { x, y } = canvasPoint(ev);
+  if (!previewDrag) { updateCanvasCursor(x, y); return; }
   const dx = x - previewDrag.x0;
   const dy = y - previewDrag.y0;
   if (!previewDrag.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
   if (!previewDrag.moved) { snapshot(); previewDrag.moved = true; }
   const clip = previewDrag.clip;
+  const W = canvas.width;
+  const H = canvas.height;
+
+  // 画中画：拖框改位置
+  if (previewDrag.mode === 'pip-move' && previewDrag.f0) {
+    const f = previewDrag.f0;
+    clip.frame = {
+      ...clip.frame,
+      x: clamp(f.x + dx / W, 0, Math.max(0, 1 - f.width)),
+      y: clamp(f.y + dy / H, 0, Math.max(0, 1 - f.height)),
+    };
+    draw();
+    return;
+  }
+  // 画中画：拖角改大小（对角固定）
+  if (previewDrag.mode === 'pip-resize' && previewDrag.f0) {
+    const f = previewDrag.f0;
+    const MIN = 0.05;
+    let fx = f.x;
+    let fy = f.y;
+    let fw = f.width;
+    let fh = f.height;
+    if (previewDrag.corner.includes('e')) fw = clamp(f.width + dx / W, MIN, 1 - f.x);
+    else {
+      fw = clamp(f.width - dx / W, MIN, f.x + f.width);
+      fx = f.x + f.width - fw;
+    }
+    if (previewDrag.corner.includes('s')) fh = clamp(f.height + dy / H, MIN, 1 - f.y);
+    else {
+      fh = clamp(f.height - dy / H, MIN, f.y + f.height);
+      fy = f.y + f.height - fh;
+    }
+    clip.frame = { ...clip.frame, x: fx, y: fy, width: fw, height: fh };
+    draw();
+    return;
+  }
+
   if (clip.kind === 'text') {
     clip.x = clamp(previewDrag.cx + dx / canvas.width, 0.02, 0.98);
     clip.y = clamp(previewDrag.cy + dy / canvas.height, 0.05, 0.98);
@@ -5418,14 +5529,16 @@ canvas.addEventListener('pointermove', (ev) => {
 
 canvas.addEventListener('pointerup', () => {
   if (!previewDrag) return;
-  const moved = previewDrag.moved;
+  const { moved, mode } = previewDrag;
   previewDrag = null;
   canvas.style.cursor = '';
   if (moved) {
     renderTracks();
     renderInspector();
     save();
-    flash('已在画面上移动：位置记进工程了，导出也会跟着变');
+    flash(mode?.startsWith('pip')
+      ? '画中画的位置/大小已记进工程，导出会跟着变'
+      : '已在画面上移动：位置记进工程了，导出也会跟着变');
   }
 });
 
