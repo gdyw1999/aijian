@@ -825,8 +825,11 @@ function paintSnapLine() {
     snapLine.className = 'tl-snap-line';
     document.querySelector('#tlContent')?.append(snapLine);
   }
-  const x = LABEL_W + snap.at * state.zoom;
-  snapLine.style.left = x + 'px';
+  // 用轨道区（.tl-lane）自己的偏移做基准，不再猜 LABEL_W
+  const lane = document.querySelector('.tl-lane');
+  if (!lane) return;
+  const base = lane.getBoundingClientRect().left - (document.querySelector('#tlContent')?.getBoundingClientRect().left ?? 0);
+  snapLine.style.left = (base + snap.at * state.zoom) + 'px';
   snapLine.dataset.kind = snap.kind || '';
 }
 let dragTip = null;
