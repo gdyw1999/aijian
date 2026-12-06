@@ -50,7 +50,7 @@ export function shotsFromAnalysis(analysis) {
 }
 
 /** 把本地分析压成一段模型能读的摘要文本 */
-export function buildDigest({ analysis, cues = [], target, path }) {
+export function buildDigest({ analysis, cues = [], target, path, frames = [] }) {
   const p = analysis?.probe ?? {};
   const cuts = analysis?.cuts ?? {};
   const fd = cuts.frameDiff ?? {};
@@ -66,7 +66,11 @@ export function buildDigest({ analysis, cues = [], target, path }) {
   if (shots.length) {
     lines.push(`\n镜头（共 ${shots.length} 段，按检测到的切点切）：`);
     shots.slice(0, 120).forEach((s, i) => {
-      lines.push(`${i + 1}. ${s.start.toFixed(2)}s 起，${s.duration.toFixed(2)}s 长`);
+      const seen = frames.find((f) => f.index === i);
+      const look = seen
+        ? `｜画面：${[seen.shotSize, seen.subject].filter(Boolean).join('·')}${seen.text ? `｜片中字：${seen.text}` : ''}${seen.tone ? `｜${seen.tone}` : ''}`
+        : '';
+      lines.push(`${i + 1}. ${s.start.toFixed(2)}s 起，${s.duration.toFixed(2)}s 长${look}`);
     });
   } else {
     lines.push('\n没有检测到明显切点（可能是长镜头、叠化转场，或整片一直在动）。');
@@ -106,8 +110,8 @@ export function parsePlan(text) {
   return plan;
 }
 
-export async function planWithAI(providerId, { analysis, cues, target, path }) {
-  const digest = buildDigest({ analysis, cues, target, path });
+export async function planWithAI(providerId, { analysis, cues, target, path, frames = [] }) {
+  const digest = buildDigest({ analysis, cues, target, path, frames });
   const turn = await chat(providerId, [
     { role: 'system', content: SYSTEM },
     { role: 'user', content: digest },

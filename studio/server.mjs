@@ -12,6 +12,7 @@ import { callTool, engineState } from './lib/engine.mjs';
 import { describeProviders, loadSettings, saveSettings } from './lib/settings.mjs';
 import { analyze, inkBox, regionChange, toBrief } from './lib/reference.mjs';
 import { planWithAI, shotsFromAnalysis } from './lib/reference-plan.mjs';
+import { analyzeFrames } from './lib/reference-vision.mjs';
 import { scaffoldProject } from './lib/scaffold.mjs';
 import {
   emptyProject, listProjects, loadProject, normalizeProject, probeMedia, projectPath, saveProject, withAspect,
@@ -842,19 +843,34 @@ const server = createServer(async (req, res) => {
       }
 
       const providerId = body.providerId ?? loadSettings().defaultProvider;
+      const shots = shotsFromAnalysis(result);
+
+      // 第 ④ 层：抽关键帧交给视觉模型看画面（失败不影响纯文本方案）
+      let frames = [];
+      let visionError = null;
+      if (body.vision) {
+        const visionProvider = body.visionProviderId ?? providerId;
+        const seen = await analyzeFrames(visionProvider, { path: body.path, shots, max: body.visionMax ?? 12 });
+        frames = seen.descriptions;
+        visionError = seen.error;
+      }
+
       try {
         const { plan, digest } = await planWithAI(providerId, {
-          analysis: result, cues, target: body.target, path: body.path,
+          analysis: result, cues, target: body.target, path: body.path, frames,
         });
         return sendJson(res, 200, {
           plan, digest, brief: toBrief(result), cues, asrError,
-          shots: shotsFromAnalysis(result),
+          shots,
+          frames,
+          visionError,
           providerId,
+          visionProviderId: body.vision ? (body.visionProviderId ?? providerId) : null,
         });
       } catch (e) {
         return sendJson(res, 502, {
           error: e.message, brief: toBrief(result), cues, asrError,
-          shots: shotsFromAnalysis(result), providerId,
+          shots, frames, visionError, providerId,
         });
       }
     }

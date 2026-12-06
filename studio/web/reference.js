@@ -126,14 +126,18 @@ async function aiPlan() {
   const btn = $('#refPlan');
   const old = btn.textContent;
   const withAsr = $('#refAsr')?.checked ?? true;
+  const withVision = $('#refVision')?.checked ?? false;
   btn.disabled = true;
-  btn.textContent = withAsr ? 'AI 拆解中（先识别台词）…' : 'AI 拆解中…';
-  $('#refRegionOut').innerHTML = '<p class="hint">正在把镜头表和台词交给模型…首次会先跑一次语音识别，可能要等一会儿。</p>';
+  btn.textContent = withVision ? 'AI 拆解中（识别台词 + 看画面）…' : (withAsr ? 'AI 拆解中（先识别台词）…' : 'AI 拆解中…');
+  $('#refRegionOut').innerHTML = '<p class="hint">正在把镜头表和台词交给模型…首次会先跑一次语音识别，看画面还要逐镜抽帧，可能要等一会儿。</p>';
   try {
-    const r = await post('/api/reference/plan', { path, asr: withAsr });
+    const r = await post('/api/reference/plan', { path, asr: withAsr, vision: withVision });
     renderPlan(r);
-    const note = r.asrError ? `（语音识别失败：${r.asrError}）` : (r.cues?.length ? `台词 ${r.cues.length} 句` : '未带台词');
-    $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解完成 · ${note} · 模型 ${r.providerId ?? '默认'}`;
+    const notes = [];
+    notes.push(r.cues?.length ? `台词 ${r.cues.length} 句` : '未带台词');
+    notes.push(r.frames?.length ? `看了 ${r.frames.length} 帧画面` : (r.visionError ? `看画面失败：${r.visionError}` : '未看画面'));
+    if (r.asrError) notes.push(`语音识别失败：${r.asrError}`);
+    $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解完成 · ${notes.join(' · ')} · 模型 ${r.providerId ?? '默认'}`;
   } catch (e) {
     $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解失败：${e.message}`;
     $('#refRegionOut').innerHTML = `<p class="hint">${escapeHtml(e.message)}</p>`;
