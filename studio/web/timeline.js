@@ -4550,35 +4550,134 @@ function renderSubList() {
   list.innerHTML = '';
   if (!cues.length) {
     list.innerHTML = '<p class="hint" style="padding:10px">字幕轨上还没有片段。</p>';
+    const all = $('#subAll');
+    if (all) { all.checked = false; all.indeterminate = false; }
     return;
   }
   for (const cue of cues) {
     const row = document.createElement('div');
     row.className = 'subs-row';
-    row.innerHTML = `<span class="t">${fmt(cue.start)} → ${fmt(cue.end)}</span>
-      <span class="x">${escapeHtml(cue.text.replace(/\n/g, ' / '))}${cue.text2 ? `<br><i class="tr">${escapeHtml(cue.text2)}</i>` : ''}</span>
-      <span class="acts"><button class="ghost tiny" data-act="text">改</button><button class="ghost tiny" data-act="tr">译</button></span>`;
+    row.dataset.clipId = cue.clip.id;
+    row.innerHTML = `<input type="checkbox" class="chk" title="勾选这条（可批量删/换）" />
+      <span class="t" title="点一下把播放头移到这里">${fmt(cue.start)} → ${fmt(cue.end)}</span>
+      <div class="x" title="点一下改字">${escapeHtml(cue.text.replace(/\n/g, ' / '))}${cue.text2 ? `<i class="tr">${escapeHtml(cue.text2)}</i>` : ''}</div>
+      <span class="acts"><button class="ghost tiny" data-act="tr" title="加/改第二行译文">译</button><button class="ghost tiny" data-act="del" title="删除这条">×</button></span>`;
+
     row.querySelector('.t').addEventListener('click', () => { setTime(cue.start); });
-    row.querySelector('[data-act="text"]').addEventListener('click', () => {
-      const next = window.prompt('字幕文字', cue.text);
-      if (next === null) return;
+    row.querySelector('.x').addEventListener('click', () => subEdit(cue, 'text'));
+    row.querySelector('[data-act="tr"]').addEventListener('click', () => subEdit(cue, 'text2'));
+    row.querySelector('[data-act="del"]').addEventListener('click', () => {
       snapshot();
-      cue.clip.text = next;
+      const tr = textTrack();
+      if (tr) tr.clips = tr.clips.filter((c) => c.id !== cue.clip.id);
       renderAll();
       save();
       renderSubList();
-    });
-    row.querySelector('[data-act="tr"]').addEventListener('click', () => {
-      const next = window.prompt('译文（第二行，留空则取消）', cue.text2 ?? '');
-      if (next === null) return;
-      snapshot();
-      cue.clip.text2 = next;
-      renderAll();
-      save();
-      renderSubList();
+      flash('删掉了一条字幕');
     });
     list.append(row);
   }
+  syncSubAll();
+}
+
+function syncSubAll() {
+  const boxes = [...document.querySelectorAll('#subList .subs-row .chk')];
+  const all = $('#subAll');
+  if (!all) return;
+  all.checked = boxes.length > 0 && boxes.every((b) => b.checked);
+  all.indeterminate = !all.checked && boxes.some((b) => b.checked);
+}
+
+/** 勾选了的字幕片段；没勾返回空数组 */
+function subSelectedClips() {
+  const tr = textTrack();
+  if (!tr) return [];
+  const ids = new Set([...document.querySelectorAll('#subList .subs-row')]
+    .filter((r) => r.querySelector('.chk')?.checked)
+    .map((r) => r.dataset.clipId));
+  return ids.size ? tr.clips.filter((c) => ids.has(c.id)) : [];
+}
+
+/** 行内改字幕：点文字变输入框，Enter 存、Esc 取消 */
+function subEdit(cue, field) {
+  const row = document.querySelector(`#subList .subs-row[data-clip-id="${cue.clip.id}"]`);
+  if (!row) return;
+  const host = row.querySelector('.x');
+  if (host.querySelector('textarea')) return;
+  const current = field === 'text2' ? (cue.clip.text2 ?? '') : (cue.clip.text ?? '');
+  const ta = document.createElement('textarea');
+  ta.className = 'subs-edit';
+  ta.rows = 2;
+  ta.value = current;
+  ta.placeholder = field === 'text2' ? '译文（显示在第二行）' : '字幕文字';
+  host.replaceChildren(ta);
+  ta.focus();
+  ta.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return;
+    done = true;
+    const next = ta.value.trim();
+    if (!ok || next === current) { renderSubList(); return; }
+    snapshot();
+    if (field === 'text2') {
+      if (next) cue.clip.text2 = next; else delete cue.clip.text2;
+    } else {
+      cue.clip.text = next;
+    }
+    renderAll();
+    save();
+    renderSubList();
+  };
+  ta.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  ta.addEventListener('blur', () => finish(true));
+}
+
+function subDeleteSelected() {
+  const picked = subSelectedClips();
+  if (!picked.length) { flash('先在左边勾几条字幕'); return; }
+  const ids = new Set(picked.map((c) => c.id));
+  snapshot();
+  const tr = textTrack();
+  tr.clips = tr.clips.filter((c) => !ids.has(c.id));
+  renderAll();
+  save();
+  renderSubList();
+  flash(`删掉 ${picked.length} 条字幕`);
+}
+
+/** 查找替换：有勾选就只改勾中的，没勾就是全表 */
+function subReplaceAll() {
+  const find = $('#subFind')?.value ?? '';
+  if (!find) { flash('先填要查找的字'); return; }
+  const to = $('#subReplace')?.value ?? '';
+  const tr = textTrack();
+  if (!tr) return;
+  const picked = subSelectedClips();
+  const targets = picked.length ? picked : tr.clips;
+  snapshot();
+  let n = 0;
+  for (const c of targets) {
+    let hit = false;
+    if (typeof c.text === 'string' && c.text.includes(find)) {
+      c.text = c.text.split(find).join(to).trim();
+      hit = true;
+    }
+    if (typeof c.text2 === 'string' && c.text2.includes(find)) {
+      c.text2 = c.text2.split(find).join(to).trim();
+      hit = true;
+    }
+    if (hit) n += 1;
+  }
+  if (!n) { state.undo.pop(); flash(`没有字幕包含「${find}」`); return; }
+  renderAll();
+  save();
+  renderSubList();
+  flash(`改了 ${n} 条字幕`);
 }
 
 function replaceCaptions(cues) {
@@ -5124,6 +5223,15 @@ function boot() {
     if (file) importSrt(file);
     e.target.value = '';
   });
+  // 字幕批量：全选 / 勾选联动 / 删除选中 / 查找替换
+  $('#subAll')?.addEventListener('change', (e) => {
+    for (const b of document.querySelectorAll('#subList .subs-row .chk')) b.checked = e.target.checked;
+  });
+  $('#subList')?.addEventListener('change', (e) => {
+    if (e.target.classList?.contains('chk')) syncSubAll();
+  });
+  $('#subDelSel')?.addEventListener('click', subDeleteSelected);
+  $('#subReplaceGo')?.addEventListener('click', subReplaceAll);
 
   $('#tlRuler').addEventListener('pointerdown', beginScrub);
   // 整条播放头竖线都能拖，不用非得抓标尺

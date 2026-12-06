@@ -402,6 +402,36 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 字幕工作台：批量勾选 / 行内编辑 */
+.subs-batch { margin-top: 8px; }
+.subs-batch input[type="text"] { width: 110px; height: 24px; font-size: 12px; }
+.subs-row { grid-template-columns: 18px 104px 1fr auto !important; }
+.subs-row .chk { accent-color: var(--accent); width: 13px; height: 13px; }
+.subs-row .x {
+  color: var(--text);
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  cursor: text;
+  line-height: 1.45;
+}
+.subs-row .x:hover { color: #fff; }
+.subs-row .tr { display: block; color: var(--ink-faint); font-style: italic; }
+.subs-edit {
+  width: 100%;
+  min-height: 46px;
+  background: var(--bg-2);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  padding: 4px 6px;
+  resize: vertical;
+  outline: none;
+}
+.subs-row .acts { display: flex; gap: 4px; }
+
 /* 导出前体检 */
 .export-check { margin: 12px 0 4px; max-height: 220px; overflow: auto; }
 .export-check .ok-line {
