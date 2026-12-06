@@ -967,6 +967,80 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
 
+    // 导出前体检：素材丢没丢、片长够不够、同轨有没有硬叠、字幕是不是超大
+    if (req.method === 'POST' && pathname === '/api/projects/check') {
+      const body = await readBody(req);
+      const p = normalizeProject(body.project ?? {});
+      const tracks = Array.isArray(p.tracks) ? p.tracks : [];
+      const clips = tracks.flatMap((t) => t.clips.map((c) => ({ track: t, clip: c })));
+      const errors = [];
+      const warnings = [];
+      const hints = [];
+
+      if (!clips.length) errors.push({ level: 'error', msg: '工程里还没有任何片段，导出来是黑屏' });
+
+      for (const { track, clip } of clips) {
+        if (clip.kind === 'text' || !clip.src) continue;
+        if (!existsSync(clip.src)) {
+          errors.push({ level: 'error', msg: `找不到素材：${clip.label || String(clip.src).split(/[\\/]/).pop()}`, trackId: track.id, clipId: clip.id });
+        }
+      }
+
+      const end = Math.max(0, ...clips.map(({ clip }) => clip.start + clip.duration));
+      const firstStart = Math.min(...clips.map(({ clip }) => clip.start), Infinity);
+      if (clips.length && firstStart > 0.5) {
+        hints.push({ level: 'hint', msg: `片头有 ${firstStart.toFixed(2)}s 空白` });
+      }
+      if (clips.length && p.duration - end > 3) {
+        hints.push({ level: 'hint', msg: `片尾有 ${(p.duration - end).toFixed(1)}s 空白（导出会保留）` });
+      }
+
+      for (const { track, clip } of clips) {
+        if (clip.start < -0.001) {
+          errors.push({ level: 'error', msg: `「${clip.label ?? '片段'}」起点是负数（${clip.start}s）`, trackId: track.id, clipId: clip.id });
+        }
+      }
+
+      for (const track of tracks) {
+        const sorted = [...track.clips].sort((a, b) => a.start - b.start);
+        for (let i = 1; i < sorted.length; i += 1) {
+          const prev = sorted[i - 1];
+          const cur = sorted[i];
+          const gap = cur.start - (prev.start + prev.duration);
+          if (gap < -0.02 && !cur.transitionIn) {
+            warnings.push({
+              level: 'warn',
+              msg: `「${track.name}」上两段直接叠了 ${Math.abs(gap).toFixed(2)}s 却没有转场`,
+              trackId: track.id,
+              clipId: cur.id,
+            });
+            break;
+          }
+        }
+      }
+
+      const empty = tracks.filter((t) => !t.clips.length);
+      if (empty.length) hints.push({ level: 'hint', msg: `有 ${empty.length} 条空轨：${empty.map((t) => t.name).join('、')}` });
+
+      const hasSound = clips.some(({ clip }) => !clip.muted && clip.kind !== 'text' && Number(clip.volume ?? 1) > 0);
+      if (clips.length && !hasSound) hints.push({ level: 'hint', msg: '整条片子没有可听的声音' });
+
+      const bigCaption = clips.find(({ clip }) => clip.kind === 'text' && Number(clip.size ?? 64) > Math.round(p.height * 0.12));
+      if (bigCaption) {
+        hints.push({
+          level: 'hint',
+          msg: `字幕字号 ${bigCaption.clip.size}px 偏大（${p.height}p 建议不超过 ${Math.round(p.height * 0.12)}px）`,
+          trackId: bigCaption.track.id,
+          clipId: bigCaption.clip.id,
+        });
+      }
+
+      const locked = tracks.filter((t) => t.locked);
+      if (locked.length) hints.push({ level: 'hint', msg: `${locked.length} 条轨道锁定中（只是锁编辑，不影响导出）` });
+
+      return sendJson(res, 200, { ok: true, errors, warnings, hints, duration: p.duration, clips: clips.length, tracks: tracks.length });
+    }
+
     // ── 模板工坊 ──────────────────────────────────
     if (req.method === 'GET' && pathname === '/api/templates') {
       return sendJson(res, 200, { packages: listPackages() });

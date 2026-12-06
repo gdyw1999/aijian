@@ -402,6 +402,46 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 导出前体检 */
+.export-check { margin: 12px 0 4px; max-height: 220px; overflow: auto; }
+.export-check .ok-line {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ok);
+}
+.export-check-list { display: flex; flex-direction: column; gap: 4px; }
+/* 用 button.xxx 提高优先级，压过 skin.css 开头那条 button:not(.ghost) 的紫色按钮 */
+button.export-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  text-align: left;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, .035);
+  color: var(--ink-dim);
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+button.export-check-row:hover { background: rgba(255, 255, 255, .07); }
+button.export-check-row:disabled { cursor: default; opacity: 1; }
+button.export-check-row i {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+button.export-check-row.error i { background: #ff6b6b; }
+button.export-check-row.warn i { background: #ffd166; }
+button.export-check-row.hint i { background: #6c8cff; }
+button.export-check-row.error { color: #ffb4b4; }
+
 /* 关键帧曲线编辑器 */
 .key-curve { margin: 6px 0 10px; }
 .key-curve-head {

@@ -4844,6 +4844,63 @@ function openExportDialog() {
   $('#exFit').value = state.project?.fit ?? 'contain';
   $('#exStyle').value = state.project?.captionStyle ?? 'plain';
   d.showModal();
+  runPreflight();
+}
+
+/** 导出前体检：把问题列在对话框里，有硬错误就先不让导出 */
+async function runPreflight() {
+  const box = $('#exCheck');
+  const start = $('#exStart');
+  if (!box) return;
+  box.innerHTML = '<p class="hint">正在体检…</p>';
+  try {
+    const r = await api('/api/projects/check', { project: state.project });
+    const rows = [
+      ...(r.errors ?? []).map((x) => ({ ...x, level: 'error' })),
+      ...(r.warnings ?? []).map((x) => ({ ...x, level: 'warn' })),
+      ...(r.hints ?? []).map((x) => ({ ...x, level: 'hint' })),
+    ];
+    if (!rows.length) {
+      box.innerHTML = `<p class="ok-line">✓ 体检通过：${r.clips} 个片段 / ${r.tracks} 条轨 / ${Number(r.duration).toFixed(1)}s</p>`;
+    } else {
+      box.innerHTML = '';
+      const head = document.createElement('p');
+      head.className = 'hint';
+      head.textContent = r.errors?.length
+        ? `${r.errors.length} 个问题必须先修，${r.warnings?.length ?? 0} 个提醒`
+        : `${r.warnings?.length ?? 0} 个提醒，${r.hints?.length ?? 0} 条提示`;
+      box.append(head);
+      const list = document.createElement('div');
+      list.className = 'export-check-list';
+      for (const row of rows) {
+        const line = document.createElement('button');
+        line.type = 'button';
+        line.className = `export-check-row ${row.level}`;
+        line.innerHTML = `<i></i><span>${escapeHtml(row.msg)}</span>`;
+        if (row.clipId) {
+          line.title = '点一下定位到这个片段';
+          line.addEventListener('click', () => {
+            state.selected = { trackId: row.trackId, clipId: row.clipId };
+            state.extra.clear();
+            renderAll();
+            $('#exportDialog').close();
+          });
+        } else {
+          line.disabled = true;
+        }
+        list.append(line);
+      }
+      box.append(list);
+    }
+    if (start) {
+      const bad = (r.errors ?? []).length;
+      start.disabled = bad > 0;
+      start.textContent = bad > 0 ? `先修 ${bad} 个问题` : '开始导出';
+    }
+  } catch (e) {
+    if (box) box.innerHTML = `<p class="hint">体检失败：${escapeHtml(e.message)}</p>`;
+    if (start) { start.disabled = false; start.textContent = '开始导出'; }
+  }
 }
 
 async function exportVideo() {
