@@ -417,6 +417,50 @@ textarea:focus {
   letter-spacing: .06em;
 }
 .tl-inspector h3:first-child, .tl-inspector .insp-title:first-child { border-top: none !important; margin-top: 0 !important; padding-top: 0 !important; }
+/* ── 属性面板：可折叠分组 ── */
+.insp-sec { border-top: 1px solid var(--line); }
+.insp-sec:first-child { border-top: none; }
+.insp-sec > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 4px 8px;
+  margin: 0 -4px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  color: var(--ink-dim);
+}
+.insp-sec > summary::-webkit-details-marker { display: none; }
+.insp-sec > summary::before {
+  content: '›';
+  width: 10px;
+  flex: 0 0 10px;
+  font-size: 14px;
+  line-height: 1;
+  text-align: center;
+  color: var(--ink-faint);
+  transform: rotate(0deg);
+  transition: transform .15s ease;
+}
+.insp-sec[open] > summary::before { transform: rotate(90deg); }
+.insp-sec > summary:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, .035);
+}
+.insp-sec > summary > i {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+  color: var(--ink-faint);
+  opacity: .75;
+}
+.insp-sec-body { padding: 0 0 10px; }
+
 /* 多帧缩略：每格一张，横向铺满片段 */
 .tl-thumb-tile {
   position: absolute;

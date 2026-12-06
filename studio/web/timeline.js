@@ -2316,6 +2316,14 @@ function renderInspector() {
     box.append(d);
   };
 
+  /** 分组标题：这一列最后会被折成一块可点击收起的区域 */
+  const inspTitle = (text) => {
+    const d = document.createElement('div');
+    d.className = 'insp-sep';
+    d.textContent = text;
+    box.append(d);
+  };
+
   const num = (value, on, opts = {}) => {
     const i = document.createElement('input');
     i.type = 'number';
@@ -2372,6 +2380,7 @@ function renderInspector() {
     });
     row('译文', ta2);
 
+    inspTitle('字幕样式');
     const styleRow = document.createElement('select');
     for (const [v, label] of [['', '跟随工程'], ['plain', '白字黑边'], ['box', '黑底条'], ['yellow', '黄字'], ['blue', '蓝底']]) {
       const o = document.createElement('option');
@@ -2488,6 +2497,7 @@ function renderInspector() {
     row('淡出', num(clip.fadeOut ?? 0, (v) => { clip.fadeOut = Math.max(0, v); }, { min: 0, step: 0.1 }));
   }
 
+  inspTitle('位置与时长');
   row('起点', num(clip.start, (v) => { clip.start = Math.max(0, v); }, { min: 0, step: 0.1 }));
   row('时长', num(clip.duration, (v) => { clip.duration = Math.max(0.1, v); }, { min: 0.1, step: 0.1 }));
 
@@ -2519,6 +2529,7 @@ function renderInspector() {
     }
   }
 
+  inspTitle('动画');
   // 关键帧缓动
   if ((clip.keys?.length ?? 0) > 0) {
     const easSel = document.createElement('select');
@@ -2552,6 +2563,7 @@ function renderInspector() {
     row('推拉止', num(kb.to ?? 1.12, (v) => setKb('to', clamp(v, 0.5, 3)), { min: 0.5, max: 3, step: 0.02 }));
   }
 
+  inspTitle('转场');
   // 转场：与同轨前一段交叉
   if (clip.kind !== 'text') {
     const typeSel = document.createElement('select');
@@ -2597,6 +2609,7 @@ function renderInspector() {
     btnRow('滑动（左右让步）', [['◀ −0.5s', -0.5, applySlide], ['+0.5s ▶', 0.5, applySlide]]);
   }
 
+  inspTitle('关键帧');
   // 关键帧
   const keyBox = document.createElement('div');
   keyBox.className = 'insp-keys';
@@ -2632,6 +2645,7 @@ function renderInspector() {
   }
   box.append(keyBox);
 
+  inspTitle('变换');
   if (clip.kind !== 'text') {
     const tr = clip.transform ?? (clip.transform = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 });
     row('缩放', num(tr.scale ?? 1, (v) => { tr.scale = clamp(v, 0.05, 4); }, { min: 0.05, max: 4, step: 0.05 }));
@@ -2974,6 +2988,62 @@ function renderInspector() {
       save();
     });
     row('色调', toneSel);
+  }
+
+  // 属性面板：把这一长列按标题折成可点击收起的几块（展开状态记在本地，重绘不丢）
+  collapseInspector(box, clip.kind === 'text' ? '字幕内容' : '速度与声音');
+}
+
+const INSP_OPEN_KEY = 'aijian.inspOpen';
+
+function inspOpenState() {
+  try { return JSON.parse(localStorage.getItem(INSP_OPEN_KEY) || '{}'); } catch { return {}; }
+}
+
+function inspRemember(title, open) {
+  const m = inspOpenState();
+  if (m[title] === open) return;   // 值没变就不写，避免拖动时每帧刷 localStorage
+  m[title] = open;
+  try { localStorage.setItem(INSP_OPEN_KEY, JSON.stringify(m)); } catch { /* 存不了就算了 */ }
+}
+
+/** 把属性面板里平铺的一列，按 .insp-sep 标题折成若干块可收起的 <details> */
+function collapseInspector(box, firstTitle) {
+  const kids = [...box.children];
+  if (!kids.length) return;
+  const openMap = inspOpenState();
+  const buckets = [{ title: firstTitle, nodes: [] }];
+  for (const el of kids) {
+    if (el.classList.contains('insp-sep')) {
+      buckets.push({ title: el.textContent.trim(), nodes: [] });
+      continue;
+    }
+    buckets[buckets.length - 1].nodes.push(el);
+  }
+  const frag = document.createDocumentFragment();
+  const made = [];
+  for (const b of buckets) {
+    if (!b.nodes.length) continue;
+    const det = document.createElement('details');
+    det.className = 'insp-sec';
+    det.open = openMap[b.title] !== false;
+    const sum = document.createElement('summary');
+    sum.append(document.createTextNode(b.title));
+    const count = document.createElement('i');
+    count.textContent = String(b.nodes.length);
+    sum.append(count);
+    const body = document.createElement('div');
+    body.className = 'insp-sec-body';
+    body.append(...b.nodes);
+    det.append(sum, body);
+    frag.append(det);
+    made.push({ det, title: b.title });
+  }
+  box.replaceChildren(frag);
+  // 监听器要在挂进文档之后再绑：否则创建时设置 open 会触发一轮 toggle，
+  // 每帧都往 localStorage 写一遍（拖动时是每秒几十次）
+  for (const { det, title } of made) {
+    det.addEventListener('toggle', () => inspRemember(title, det.open));
   }
 }
 
