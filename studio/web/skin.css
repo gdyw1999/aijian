@@ -316,6 +316,9 @@ textarea:focus {
 /* 右侧那块「AI 助手」页签栏的容器，靠 data-assist 兜底 */
 [data-assist] { background: transparent !important; border-radius: 0 !important; }
 /* ── 第四轮：轨道头瘦身 + 片段高度 ── */
+/* 注意：这一列的宽度不只影响这一列——
+   刻度尺的左边距由 timeline.js 的 renderRuler() 按这里的实测宽度设置，
+   播放头、吸附线也都按实测宽度换算。改这里不用再去改 CSS/JS 常量。 */
 .tl-track-label {
   width: 68px !important;
   flex: 0 0 68px !important;

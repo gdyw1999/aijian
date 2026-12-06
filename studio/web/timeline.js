@@ -474,6 +474,10 @@ function renderAll() {
 function renderRuler() {
   const ruler = $('#tlRuler');
   const p = state.project;
+  // 刻度尺的左边距必须等于轨道头那一列的实测宽度。
+  // 以前这里是 style.css 里的 margin-left:96px，轨道头收到 68px 之后
+  // 刻度就比片段右移了 28px——看起来就像「素材跑到了 0 秒之前」。
+  ruler.style.marginLeft = `${LABEL_W}px`;
   ruler.style.width = `${p.duration * state.zoom}px`;
   ruler.innerHTML = '';
   const step = pickStep(state.zoom);
