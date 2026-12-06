@@ -402,6 +402,20 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 拖到轨道区下方：新建轨道落点 */
+.tl-newtrack-hint {
+  margin: 6px 6px 10px 68px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  background: rgba(108, 92, 255, .10);
+  color: #b9b0ff;
+  font-size: 12px;
+}
+
 /* 就地改名输入框：轨道名 / 片段名共用 */
 .tl-inline-edit {
   position: absolute;

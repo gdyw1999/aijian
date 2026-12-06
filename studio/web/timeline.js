@@ -679,6 +679,31 @@ function closeTrackMenu() {
   document.querySelector('.tl-menu')?.remove();
 }
 
+/** 拖到轨道区下方：给一个「松手新建轨道」的落点 */
+function showNewTrackHint(kind) {
+  const box = document.createElement('div');
+  box.className = 'tl-newtrack-hint';
+  box.textContent = `松手新建「${trackKindLabel(kind)}」轨`;
+  document.querySelector('#tlTracks').append(box);
+  // 轨道多的时候落点在可视区外，滚一下让用户看见
+  box.scrollIntoView({ block: 'nearest' });
+  return box;
+}
+
+/** 按片段类型新建一条空轨（贴在最后） */
+function createTrackForClip(clip) {
+  const kind = clip.kind === 'text' ? 'text' : clip.kind === 'audio' ? 'audio' : 'video';
+  const same = state.project.tracks.filter((t) => t.kind === kind).length;
+  const track = {
+    id: `t-${Date.now().toString(36)}`,
+    kind,
+    name: `${trackKindLabel(kind)} ${same + 1}`,
+    clips: [],
+  };
+  state.project.tracks.push(track);
+  return track;
+}
+
 /** 轨道右键菜单：静音/独奏/锁定/插入轨/删除轨 */
 function openTrackMenu(e, track) {
   closeTrackMenu();
@@ -1333,12 +1358,25 @@ function dragMove(ev) {
 
   // 只在「移动」模式下判轨道：光标压到另一条能放的轨就高亮，松手才真移过去
   if (d.mode === 'move') {
-    const row = trackRowAt(ev.clientY);
-    const hit = row ? state.project.tracks.find((t) => t.id === row.dataset.trackId) : null;
-    const ok = Boolean(hit && hit !== d.track && clipFitsTrack(clip, hit) && !hit.locked);
-    d.dropTrack = ok ? hit : null;
-    for (const r of document.querySelectorAll('.tl-track.drop-target')) r.classList.remove('drop-target');
-    if (ok) row.classList.add('drop-target');
+    const rows = [...document.querySelectorAll('#tlTracks .tl-track')];
+    const last = rows.at(-1);
+    // 拖到最后一条轨下面：给一个「松手新建轨道」的落点
+    const below = Boolean(last && ev.clientY > last.getBoundingClientRect().bottom - 2);
+    if (below) {
+      const kind = clip.kind === 'text' ? 'text' : clip.kind === 'audio' ? 'audio' : 'video';
+      if (!d.newTrackHint) d.newTrackHint = showNewTrackHint(kind);
+      d.dropTrack = null;
+      d.newTrack = true;
+    } else {
+      if (d.newTrackHint) { d.newTrackHint.remove(); d.newTrackHint = null; }
+      d.newTrack = false;
+      const row = trackRowAt(ev.clientY);
+      const hit = row ? state.project.tracks.find((t) => t.id === row.dataset.trackId) : null;
+      const ok = Boolean(hit && hit !== d.track && clipFitsTrack(clip, hit) && !hit.locked);
+      d.dropTrack = ok ? hit : null;
+      for (const r of document.querySelectorAll('.tl-track.drop-target')) r.classList.remove('drop-target');
+      if (ok) row.classList.add('drop-target');
+    }
   }
 
   renderInspector();
@@ -1360,6 +1398,17 @@ function trackRowAt(clientY) {
 function dragEnd() {
   const d = state.dragging;
   const moved = Boolean(d?.snapped);
+  if (d?.newTrackHint) { d.newTrackHint.remove(); d.newTrackHint = null; }
+  // 拖到轨道区下方松手：新建一条同类型轨，把片段放进去
+  if (d?.mode === 'move' && d.newTrack) {
+    const track = createTrackForClip(d.clip);
+    const i = d.track.clips.indexOf(d.clip);
+    if (i >= 0) {
+      d.track.clips.splice(i, 1);
+      track.clips.push(d.clip);
+      flash(`已新建「${track.name}」`);
+    }
+  }
   // 跨轨放下：从原轨摘下来挂到目标轨（同类型才允许）
   if (d?.mode === 'move' && d.dropTrack && d.dropTrack !== d.track && clipFitsTrack(d.clip, d.dropTrack)) {
     const i = d.track.clips.indexOf(d.clip);
