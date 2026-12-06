@@ -385,3 +385,27 @@ textarea:focus {
   background: #ffd166;
   border-radius: 50%;
 }
+/* ── 属性/检查器面板：分组留白 + 字段对齐 ── */
+.tl-inspector .panel-body { padding: 14px 16px !important; }
+.insp-row { gap: 6px !important; margin-bottom: 10px !important; }
+.insp-row > span, .insp-row > label {
+  font-size: 11px !important;
+  color: var(--ink-faint) !important;
+  letter-spacing: .03em;
+}
+.field { margin-bottom: 14px !important; }
+.field > label { font-size: 11px !important; color: var(--ink-faint) !important; margin-bottom: 6px !important; letter-spacing: .03em; }
+.insp-row input[type="number"], .insp-row textarea, .insp-row input[type="text"], .insp-row select {
+  height: 30px; font-size: 12.5px; font-variant-numeric: tabular-nums;
+}
+/* 用细分隔线代替一列平铺到底 */
+.tl-inspector h3, .tl-inspector h4, .tl-inspector .insp-title {
+  margin: 16px 0 8px !important;
+  padding-top: 12px !important;
+  border-top: 1px solid var(--line) !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--ink-dim) !important;
+  letter-spacing: .06em;
+}
+.tl-inspector h3:first-child, .tl-inspector .insp-title:first-child { border-top: none !important; margin-top: 0 !important; padding-top: 0 !important; }
