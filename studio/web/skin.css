@@ -315,3 +315,38 @@ textarea:focus {
 
 /* 右侧那块「AI 助手」页签栏的容器，靠 data-assist 兜底 */
 [data-assist] { background: transparent !important; border-radius: 0 !important; }
+/* ── 第四轮：轨道头瘦身 + 片段高度 ── */
+.tl-track-label {
+  width: 68px !important;
+  flex: 0 0 68px !important;
+  padding: 6px 6px !important;
+  font-size: 10.5px !important;
+  gap: 3px !important;
+  background: var(--bg-1) !important;
+  border-right: 1px solid var(--line) !important;
+  color: var(--ink-faint) !important;
+  letter-spacing: .04em;
+}
+/* 轨道头上的按钮收到最小，只当图标用 */
+.tl-track-label button,
+.tl-track-head button,
+.tl-track-mute,
+.tl-track-solo {
+  min-width: 16px !important;
+  height: 16px !important;
+  padding: 0 3px !important;
+  font-size: 9.5px !important;
+  line-height: 1 !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: var(--ink-faint) !important;
+}
+.tl-track-label button:hover,
+.tl-track-head button:hover { background: var(--bg-3) !important; color: var(--ink) !important; }
+.tl-track-label button.on,
+.tl-track-mute.on { color: var(--danger) !important; border-color: var(--danger) !important; }
+
+/* 片段：矮一点、圆角小一点，缩略图区更好认 */
+.tl-clip { top: 5px !important; height: 44px !important; border-radius: 5px !important; }
+.tl-clip-name { padding: 0 6px !important; }
