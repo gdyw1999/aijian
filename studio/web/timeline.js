@@ -4,7 +4,7 @@ import { buildSrt, parseSrt } from './srt.js';
 
 const $ = (s) => document.querySelector(s);
 
-const LABEL_W = 68;   // 与 skin.css 里 .tl-track-label 的宽度一致，改了宽度这里也要改
+let LABEL_W = 68;   // 轨道名那一列的宽度：启动时从 DOM 量，样式改了不用改这里
 const MIN_ZOOM = 8;
 const MAX_ZOOM = 400;
 
@@ -158,8 +158,18 @@ function normalizeStarts(p) {
   return p;
 }
 
+/** 轨道头宽度以实际样式为准（skin.css 改宽度时不必再来改常量） */
+function measureLabelWidth() {
+  const el = document.querySelector('.tl-track-label');
+  const w = el ? Math.round(el.getBoundingClientRect().width) : 0;
+  if (w > 20 && w !== LABEL_W) {
+    LABEL_W = w;
+    if (state.project) { renderAll(); positionPlayhead(); }
+  }
+}
 function setProject(p) {
   normalizeStarts(p);
+  requestAnimationFrame(measureLabelWidth);
   state.project = p;
   state.time = 0;
   state.selected = null;
