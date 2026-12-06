@@ -889,12 +889,16 @@ const server = createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/template/upload') {
-      const name = (url.searchParams.get('name') ?? 'template.motion').replace(/[^\w.-]/g, '_');
+      // 文件名保留中文等合法字符，只替换文件系统禁止的字符（原 /[^\w.-]/ 会把中文整串吞成下划线）
+      const name = (url.searchParams.get('name') ?? 'template.motion').replace(/[\\/:*?"<>|]/g, '_').trim();
       const buf = await readRaw(req);
       if (!buf.length) return sendJson(res, 400, { error: '空文件' });
+      if (!name || name === '.' || name === '..') return sendJson(res, 400, { error: '文件名无效' });
       const dir = P.TEMPLATES_DIR;
       mkdirSync(dir, { recursive: true });
-      const file = join(dir, `${Date.now().toString(36)}-${name}`);
+      // 重名才加时间戳前缀：不顶掉已有文件；同名重复上传会多一份带时间戳的副本
+      let file = join(dir, name);
+      if (existsSync(file)) file = join(dir, `${Date.now().toString(36)}-${name}`);
       writeFileSync(file, buf);
       return sendJson(res, 200, { ok: true, path: file });
     }
