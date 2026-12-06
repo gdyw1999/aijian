@@ -613,6 +613,20 @@ async function drawWaveform(el, clip) {
   el.prepend(canvas);
 }
 
+/** 片段缩略帧：一条胶片带。服务端用 tile 一次出整条，每个片段只发一个请求 */
+function buildThumbStrip(clip) {
+  const strip = document.createElement('i');
+  strip.className = 'tl-clip-thumbs';
+  const px = Math.max(6, (clip.duration ?? 0) * state.zoom);
+  // 按宽度分三档，而不是连续算：缩放时不会每换一个比例就重新抽一次帧，缓存才命中
+  const n = px < 260 ? 4 : px < 560 ? 6 : 8;
+  strip.style.backgroundImage = 'url(/api/media/filmstrip?w=160&n=' + n +
+    '&t=' + (clip.in ?? 0).toFixed(2) +
+    '&dur=' + (clip.duration ?? 0).toFixed(2) +
+    '&path=' + encodeURIComponent(clip.src) + ')';
+  return strip;
+}
+
 function buildClipEl(track, clip) {
   const el = document.createElement('div');
   el.className = `tl-clip ${clip.kind}`;
@@ -626,23 +640,6 @@ function buildClipEl(track, clip) {
   el.style.width = `${Math.max(6, clip.duration * state.zoom)}px`;
   el.dataset.clipId = clip.id;
 
-  // 视频/图片片段：按宽度铺 N 张缩略帧，做出胶片条的感觉
-  if (clip.kind !== 'text' && clip.kind !== 'audio' && clip.src) {
-    const strip = document.createElement('i');
-    strip.className = 'tl-clip-thumbs';
-    const px = Math.max(6, (clip.duration ?? 0) * state.zoom);
-    const n = Math.min(12, Math.max(2, Math.round(px / 64)));
-    for (let i = 0; i < n; i += 1) {
-      const tile = document.createElement('b');
-      tile.className = 'tl-thumb-tile';
-      tile.style.left = (i * (100 / n)) + '%';
-      tile.style.width = (100 / n) + '%';
-      const srcT = (clip.in ?? 0) + (i / n) * (clip.duration ?? 0) * (clip.speed ?? 1);
-      tile.style.backgroundImage = 'url(/api/media/thumb?w=120&t=' + srcT.toFixed(2) + '&path=' + encodeURIComponent(clip.src) + ')';
-      strip.append(tile);
-    }
-    el.append(strip);
-  }
   const name = clip.kind === 'text' ? clip.text : clip.label;
   const speedTag = clip.speed && clip.speed !== 1 ? `<i class="tl-badge">${clip.freeze ? '定格' : clip.reversed ? '倒放' : clip.speed + '×'}</i>` : '';
   const keyTag = (clip.keys?.length ?? 0) > 0 ? `<i class="tl-badge tk">◆${clip.keys.length}</i>` : '';
@@ -651,6 +648,13 @@ function buildClipEl(track, clip) {
   const proxyTag = clip.proxy ? '<i class="tl-badge px">代理</i>' : '';
   el.innerHTML = `<span class="tl-clip-name">${escapeHtml(name || '')}</span>${speedTag}${keyTag}${transTag}${groupTag}${proxyTag}
     <i class="tl-handle l"></i><i class="tl-handle r"></i>`;
+
+  // 视频/图片片段：垫一条缩略帧胶片带
+  // 注意：必须放在 innerHTML 之后——innerHTML 会清掉之前 append 的子节点
+  // 服务端一次 ffmpeg 出整条（tile 滤镜），每个片段只发一个请求，避免几十次抽帧把时间线拖卡
+  if (clip.kind !== 'text' && clip.kind !== 'audio' && clip.src) {
+    el.prepend(buildThumbStrip(clip));
+  }
 
   // 转场区域：拖它右边缘就能改时长（前一段会跟着伸缩）
   if (clip.transitionIn) {

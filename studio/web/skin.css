@@ -355,17 +355,25 @@ textarea:focus {
   position: absolute;
   inset: 0 0 0 0;
   border-radius: 4px;
+  overflow: hidden;
   background-repeat: repeat-x;
   background-size: auto 100%;
   background-position: left center;
-  opacity: 0.55;
-  filter: saturate(0.9) brightness(0.85);
+  opacity: 0.94;
+  filter: saturate(1.04) brightness(1.02);
   pointer-events: none;
-  mask-image: linear-gradient(90deg, rgba(0,0,0,.95), rgba(0,0,0,.55) 60%, rgba(0,0,0,.25));
-  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.95), rgba(0,0,0,.55) 60%, rgba(0,0,0,.25));
+  mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 78%, rgba(0,0,0,.25) 100%);
+  -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 78%, rgba(0,0,0,.25) 100%);
+}
+/* 左端压一层暗角，片段名压在上面才看得清（右边保持亮，胶片感才出得来） */
+.tl-clip-thumbs::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8,8,14,.82) 0%, rgba(8,8,14,.45) 26%, rgba(8,8,14,0) 46%);
 }
 .tl-clip-name, .tl-clip .tl-badge { position: relative; z-index: 1; }
-.tl-clip-name { text-shadow: 0 1px 2px rgba(0,0,0,.7); }
+.tl-clip-name { text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 10px rgba(0,0,0,.6); }
 /* ── 拖动吸附：一条竖直对齐线 ── */
 .tl-snap-line {
   position: absolute;

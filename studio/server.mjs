@@ -25,7 +25,7 @@ import { applyOps, opsDoc } from './lib/editor.mjs';
 import { autoFilm } from './lib/auto.mjs';
 import { albumFilm } from './lib/album.mjs';
 import { measureProject } from './lib/meters.mjs';
-import { importStats, makeThumb, saveImport, THUMB_DIR } from './lib/thumbs.mjs';
+import { importStats, makeFilmstripAsync, makeThumb, saveImport, THUMB_DIR } from './lib/thumbs.mjs';
 import { dropVersion, listVersions, readVersion, saveVersion } from './lib/versions.mjs';
 import { libraryStats, libraryItem, libraryFile, listLibrary } from './lib/library.mjs';
 import { expandToWords } from './lib/words.mjs';
@@ -322,6 +322,18 @@ const server = createServer(async (req, res) => {
       const t = Number(url.searchParams.get('t') ?? 1);
       const w = Number(url.searchParams.get('w') ?? 240);
       const r = makeThumb(p, { t, width: w });
+      if (!r.ok) return sendJson(res, 404, { error: r.error });
+      return streamMedia(req, res, r.path);
+    }
+
+    // 时间线片段缩略帧带：一次请求出一条 N 帧长图（比每帧一个 thumb 请求快一个量级）
+    if (req.method === 'GET' && pathname === '/api/media/filmstrip') {
+      const p = url.searchParams.get('path') ?? '';
+      const t = Number(url.searchParams.get('t') ?? 0);
+      const dur = Number(url.searchParams.get('dur') ?? 0);
+      const n = Number(url.searchParams.get('n') ?? 4);
+      const w = Number(url.searchParams.get('w') ?? 160);
+      const r = await makeFilmstripAsync(p, { t, dur, n, width: w });
       if (!r.ok) return sendJson(res, 404, { error: r.error });
       return streamMedia(req, res, r.path);
     }
