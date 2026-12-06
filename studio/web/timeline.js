@@ -510,12 +510,15 @@ function renderTracks() {
   box.innerHTML = '';
   for (const track of p.tracks) {
     const row = document.createElement('div');
-    row.className = 'tl-track';
+    row.className = 'tl-track' + (track.locked ? ' locked' : '');
     row.dataset.trackId = track.id;
+    row.style.setProperty('--tl-track-h', `${Math.round(track.height ?? 56)}px`);
 
     const label = document.createElement('div');
     label.className = 'tl-track-label';
-    label.innerHTML = `<span>${escapeHtml(track.name)}</span>`;
+    label.innerHTML = `<span>${escapeHtml(track.name)}${track.locked ? ' <i class="tl-lock">🔒</i>' : ''}</span>`;
+    label.title = '右键：锁定 / 插入轨 / 删除轨';
+    label.addEventListener('contextmenu', (e) => { e.preventDefault(); openTrackMenu(e, track); });
     if (track.kind === 'text') {
       const btn = document.createElement('button');
       btn.className = 'ghost tiny';
@@ -564,6 +567,10 @@ function renderTracks() {
     lane.addEventListener('drop', async (e) => {
       e.preventDefault();
       lane.classList.remove('drop-hot');
+      if (track.locked) {
+        flash('这条轨已锁定 · 右键可解锁');
+        return;
+      }
       const rect = lane.getBoundingClientRect();
       const at = Math.max(0, Math.round(((e.clientX - rect.left) / state.zoom) * 100) / 100);
       const path = e.dataTransfer.getData('text/aijian-media');
@@ -579,10 +586,155 @@ function renderTracks() {
 
     for (const clip of track.clips) lane.append(buildClipEl(track, clip));
 
-    row.append(label, lane);
+    // 轨道下沿的调高把手
+    const grip = document.createElement('div');
+    grip.className = 'tl-track-grip';
+    grip.title = '拖动调整这条轨道的高度';
+    grip.addEventListener('pointerdown', (e) => beginTrackResize(e, track, row));
+
+    row.append(label, lane, grip);
     box.append(row);
   }
 }
+
+// ── 轨道高度 / 锁定 / 右键菜单 ──────────────────────
+/** 拖轨道下沿改高度：整条轨道（含片段、胶片带）跟着变，松手才落盘 */
+function beginTrackResize(e, track, row) {
+  e.preventDefault();
+  e.stopPropagation();
+  const h0 = Math.round(track.height ?? 56);
+  const y0 = e.clientY;
+  let moved = false;
+  snapshot();
+  const move = (ev) => {
+    const h = clamp(Math.round(h0 + (ev.clientY - y0)), 56, 220);
+    if (h === track.height) return;
+    moved = true;
+    track.height = h;
+    row.style.setProperty('--tl-track-h', `${h}px`);
+    positionPlayhead();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    // 没真的拖动就别留一条空的撤销记录
+    if (!moved) { state.undo.pop(); return; }
+    renderAll();
+    save();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+}
+
+/** 片段能不能放进这条轨道（字幕只进字幕轨，声音只进音频轨，画面只进视频轨） */
+function clipFitsTrack(clip, track) {
+  if (!clip || !track) return false;
+  if (clip.kind === 'text') return track.kind === 'text';
+  if (clip.kind === 'audio') return track.kind === 'audio';
+  return track.kind === 'video';
+}
+
+function trackKindLabel(kind) {
+  return kind === 'text' ? '字幕' : kind === 'audio' ? '音频' : '视频';
+}
+
+function insertTrackNear(track, where) {
+  snapshot();
+  const same = state.project.tracks.filter((t) => t.kind === track.kind).length;
+  const next = {
+    id: `t-${Date.now().toString(36)}`,
+    kind: track.kind,
+    name: `${trackKindLabel(track.kind)} ${same + 1}`,
+    clips: [],
+  };
+  const i = state.project.tracks.indexOf(track);
+  state.project.tracks.splice(where === 'below' ? i + 1 : i, 0, next);
+  renderAll();
+  save();
+  flash(`已插入「${next.name}」`);
+}
+
+function deleteTrack(track) {
+  const p = state.project;
+  if (p.tracks.length <= 1) {
+    flash('至少要留一条轨道');
+    return;
+  }
+  if (track.clips.length && !confirm(`「${track.name}」上还有 ${track.clips.length} 个片段，确认删除这条轨道？`)) return;
+  snapshot();
+  p.tracks = p.tracks.filter((t) => t !== track);
+  state.selected = null;
+  renderAll();
+  save();
+  flash(`已删除「${track.name}」`);
+}
+
+function closeTrackMenu() {
+  document.querySelector('.tl-menu')?.remove();
+}
+
+/** 轨道右键菜单：静音/独奏/锁定/插入轨/删除轨 */
+function openTrackMenu(e, track) {
+  closeTrackMenu();
+  const menu = document.createElement('div');
+  menu.className = 'tl-menu';
+  const item = (label, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener('click', () => { closeTrackMenu(); fn(); });
+    menu.append(b);
+    return b;
+  };
+  const sep = () => menu.append(document.createElement('hr'));
+
+  item(track.locked ? '解锁轨道' : '锁定轨道', () => {
+    snapshot();
+    track.locked = !track.locked;
+    renderAll();
+    save();
+    flash(track.locked ? `「${track.name}」已锁定` : `「${track.name}」已解锁`);
+  });
+  if (track.kind !== 'text') {
+    item(track.muted ? '取消静音' : '静音', () => {
+      snapshot();
+      track.muted = !track.muted;
+      renderAll();
+      save();
+    });
+    item(track.solo ? '取消独奏' : '独奏', () => {
+      snapshot();
+      track.solo = !track.solo;
+      renderAll();
+      save();
+    });
+  }
+  sep();
+  item('在上方插入一条轨', () => insertTrackNear(track, 'above'));
+  item('在下方插入一条轨', () => insertTrackNear(track, 'below'));
+  sep();
+  item('恢复默认高度', () => {
+    snapshot();
+    delete track.height;
+    renderAll();
+    save();
+  });
+  item('删除这条轨', () => deleteTrack(track), 'danger');
+
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
+  menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+}
+
+function bindTrackMenuDismiss() {
+  window.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('.tl-menu')) return;
+    closeTrackMenu();
+  }, true);
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTrackMenu(); });
+}
+bindTrackMenuDismiss();
 
 // ── 波形 ────────────────────────────────────────────
 const waveCache = new Map();
@@ -618,13 +770,16 @@ async function drawWaveform(el, clip) {
 }
 
 /** 片段缩略帧：一条胶片带。服务端用 tile 一次出整条，每个片段只发一个请求 */
-function buildThumbStrip(clip) {
+function buildThumbStrip(clip, track) {
   const strip = document.createElement('i');
   strip.className = 'tl-clip-thumbs';
   const px = Math.max(6, (clip.duration ?? 0) * state.zoom);
   // 按宽度分三档，而不是连续算：缩放时不会每换一个比例就重新抽一次帧，缓存才命中
   const n = px < 260 ? 4 : px < 560 ? 6 : 8;
-  strip.style.backgroundImage = 'url(/api/media/filmstrip?w=160&n=' + n +
+  // 轨道拉高之后要更清晰的帧，不然 90px 的条图撑到 150px 会糊
+  const h = Math.round(track?.height ?? 56);
+  const w = h > 96 ? 320 : h > 64 ? 240 : 160;
+  strip.style.backgroundImage = 'url(/api/media/filmstrip?w=' + w + '&n=' + n +
     '&t=' + (clip.in ?? 0).toFixed(2) +
     '&dur=' + (clip.duration ?? 0).toFixed(2) +
     '&path=' + encodeURIComponent(clip.src) + ')';
@@ -657,7 +812,7 @@ function buildClipEl(track, clip) {
   // 注意：必须放在 innerHTML 之后——innerHTML 会清掉之前 append 的子节点
   // 服务端一次 ffmpeg 出整条（tile 滤镜），每个片段只发一个请求，避免几十次抽帧把时间线拖卡
   if (clip.kind !== 'text' && clip.kind !== 'audio' && clip.src) {
-    el.prepend(buildThumbStrip(clip));
+    el.prepend(buildThumbStrip(clip, track));
   }
 
   // 转场区域：拖它右边缘就能改时长（前一段会跟着伸缩）
@@ -738,6 +893,10 @@ function beginTransitionDrag(e, track, prevClip, clip, zone) {
 function beginClipDrag(e, track, clip, el) {
   e.preventDefault();
   e.stopPropagation();
+  if (track.locked) {
+    flash('这条轨已锁定 · 右键可解锁');
+    return;
+  }
   state.selected = { trackId: track.id, clipId: clip.id };
   const rect = el.getBoundingClientRect();
   const mode = e.clientX - rect.left < 8 ? 'trim-l'
@@ -762,9 +921,10 @@ function beginClipDrag(e, track, clip, el) {
       if (c) companions.push({ clip: c, start0: c.start });
     }
   }
-  state.dragging = { mode, track, clip, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions };
+  state.dragging = { mode, track, clip, el, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions, dropTrack: null };
   state.fastPreview = true;
   el.setPointerCapture(e.pointerId);
+  el.classList.add('tl-clip-dragging');
   document.body.classList.add('tl-dragging');
   renderInspector();
 
@@ -926,6 +1086,17 @@ function dragMove(ev) {
     el.style.left = `${clip.start * state.zoom}px`;
     el.style.width = `${Math.max(6, clip.duration * state.zoom)}px`;
   }
+
+  // 只在「移动」模式下判轨道：光标压到另一条能放的轨就高亮，松手才真移过去
+  if (d.mode === 'move') {
+    const row = trackRowAt(ev.clientY);
+    const hit = row ? state.project.tracks.find((t) => t.id === row.dataset.trackId) : null;
+    const ok = Boolean(hit && hit !== d.track && clipFitsTrack(clip, hit) && !hit.locked);
+    d.dropTrack = ok ? hit : null;
+    for (const r of document.querySelectorAll('.tl-track.drop-target')) r.classList.remove('drop-target');
+    if (ok) row.classList.add('drop-target');
+  }
+
   renderInspector();
   const snapText = state.lastSnap
     ? `${state.lastSnap.kind === 'grid' ? '网格 ' : '⇥ '}${clip.start.toFixed(2)}s`
@@ -933,7 +1104,29 @@ function dragMove(ev) {
   showDragTip(ev, snapText, Boolean(state.lastSnap));
 }
 
+/** 光标纵向落在哪条轨道的行上（跨轨拖动用） */
+function trackRowAt(clientY) {
+  for (const row of document.querySelectorAll('#tlTracks .tl-track')) {
+    const r = row.getBoundingClientRect();
+    if (clientY >= r.top && clientY <= r.bottom) return row;
+  }
+  return null;
+}
+
 function dragEnd() {
+  const d = state.dragging;
+  // 跨轨放下：从原轨摘下来挂到目标轨（同类型才允许）
+  if (d?.mode === 'move' && d.dropTrack && d.dropTrack !== d.track && clipFitsTrack(d.clip, d.dropTrack)) {
+    const i = d.track.clips.indexOf(d.clip);
+    if (i >= 0) {
+      d.track.clips.splice(i, 1);
+      d.dropTrack.clips.push(d.clip);
+      d.dropTrack.clips.sort((a, b) => a.start - b.start);
+      flash(`已移到「${d.dropTrack.name}」`);
+    }
+  }
+  for (const r of document.querySelectorAll('.tl-track.drop-target')) r.classList.remove('drop-target');
+  d?.el?.classList.remove('tl-clip-dragging');
   state.lastSnap = null;
   paintSnapLine();
   state.dragging = null;

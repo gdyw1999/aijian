@@ -386,6 +386,9 @@ export function normalizeProject(input) {
       name: String(t?.name ?? `轨道 ${i + 1}`).slice(0, 24),
       muted: Boolean(t?.muted),
       solo: Boolean(t?.solo),
+      // 轨道高度/锁定要留住：拉高过的轨、锁住的轨下次打开还得是那样
+      height: Math.min(220, Math.max(40, Math.round(Number(t?.height) || 56))),
+      locked: Boolean(t?.locked),
       clips,
     });
   }
