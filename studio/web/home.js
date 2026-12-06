@@ -6,6 +6,8 @@ const HS_VIEWS = ['chat', 'templates', 'reference', 'timeline'];
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function hsShowView(view) {
+  // 剪辑台借走的「对话 / 模板」面板先还回去，不然整页视图是空的
+  window.__relayoutSharedPanels?.(view);
   for (const id of HS_VIEWS) {
     const el = document.querySelector(`#view-${id}`);
     if (el) el.hidden = id !== view;

@@ -127,8 +127,10 @@ const mae = (a, b) => {
 export async function cuts(file, { thresholds = [0.1, 0.15, 0.25], diffFps = 30, minMae = 6 } = {}) {
   const perThreshold = {};
   for (const t of thresholds) {
+    // showinfo 是 INFO 级日志：这里必须用 -v info，用 -v error 会把 pts_time 全部丢掉，
+    // scene 检测就永远返回 0 个切点（以前就是这样，verdict 永远到不了 scene-cuts）
     const r = await run(FFMPEG, [
-      '-v', 'error', '-i', file,
+      '-v', 'info', '-i', file,
       '-filter:v', `select='gt(scene,${t})',showinfo`,
       '-f', 'null', '-',
     ]);

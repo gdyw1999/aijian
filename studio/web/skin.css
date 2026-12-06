@@ -464,6 +464,44 @@ textarea:focus {
 }
 .insp-sec-body { padding: 0 0 10px; }
 
+/* 参考片页头：两个勾选 + 视觉模型选择 */
+.ref-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  margin-left: auto;
+}
+.ref-opts label.hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+.ref-opts select {
+  height: 26px;
+  max-width: 168px;
+  font-size: 11.5px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink-dim);
+}
+
+/* 参考片方案：长文本用整行，别挤在 240px 的格子里变成长条 */
+.ref-facts.ref-list { grid-template-columns: minmax(0, 1fr); }
+.ref-facts.ref-list .fact {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  line-height: 1.55;
+}
+.ref-facts.ref-list .fact .k { white-space: normal; }
+.ref-facts.ref-list .fact .v { font-variant-numeric: tabular-nums; }
+
 /* 多帧缩略：每格一张，横向铺满片段 */
 .tl-thumb-tile {
   position: absolute;

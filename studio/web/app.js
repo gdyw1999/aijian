@@ -283,6 +283,7 @@ for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => {
     for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t === tab);
     const view = tab.dataset.view;
+    window.__relayoutSharedPanels?.(view);
     for (const id of ['chat', 'templates', 'reference', 'timeline']) {
       document.querySelector(`#view-${id}`).hidden = id !== view;
     }

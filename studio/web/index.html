@@ -85,7 +85,7 @@
           <label>Provider ID<input name="providerId" placeholder="acme-gateway" autocomplete="off" /></label>
           <small class="hint">以小写字母开头的标识，在请求中唯一标识该供应商。</small>
           <label>显示名称<input name="label" placeholder="显示名称" /></label>
-          <label>API 地址<input name="baseURL" placeholder="https://api.deepseek.com 或 https://api.deepseek.com/anthropic" /></label>
+          <label>API 地址<input name="baseURL" placeholder="https://api.anthropic.com 或 https://api.deepseek.com/anthropic" /></label>
           <label>API 协议
             <select name="kind">
               <option value="openai">OpenAI Chat Completions（POST /chat/completions）</option>
@@ -93,8 +93,9 @@
               <option value="gemini">Gemini（OpenAI 兼容端点，自动补 /openai）</option>
             </select>
           </label>
+          <p class="hint" style="margin:-4px 0 10px">Claude / Opus 官方和中转的 Anthropic 端点选第二项，地址填到域名即可（程序自己拼 /v1/messages）；OpenAI 兼容的中转站选第一项。</p>
           <label>API 密钥<input name="apiKey" type="password" placeholder="输入 API 密钥" /></label>
-          <label>模型 ID<input name="model" placeholder="例如 claude-opus-5-5" /></label>
+          <label>模型 ID<input name="model" placeholder="例如 claude-opus-4-5 / deepseek-chat / kimi-k3" /></label>
           <div class="hs-form-actions">
             <button class="ghost small" type="button" id="hsProviderCancel">取消</button>
             <button class="hs-primary" type="submit" style="padding:8px 16px;font-size:13px">保存供应商</button>
@@ -278,12 +279,11 @@
           <button class="ghost" id="refPlan">让 AI 拆解</button>
           <button id="refTimeline">切进时间线</button>
         </div>
-        <label class="hint" style="display:flex;align-items:center;gap:6px;margin-left:auto">
-          <input type="checkbox" id="refAsr" checked /> 识别台词并入工程
-        </label>
-        <label class="hint" style="display:flex;align-items:center;gap:6px">
-          <input type="checkbox" id="refVision" checked /> 看画面（需视觉模型）
-        </label>
+        <div class="ref-opts">
+          <label class="hint"><input type="checkbox" id="refAsr" checked /> 识别台词</label>
+          <label class="hint"><input type="checkbox" id="refVision" checked /> 看画面</label>
+          <select id="refVisionProvider" title="用哪个模型看画面"></select>
+        </div>
       </header>
 
       <div id="refFacts" class="ref-facts"></div>

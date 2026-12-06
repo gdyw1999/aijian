@@ -3598,6 +3598,39 @@ function layoutEditor() {
 }
 layoutEditor();
 
+/**
+ * 剪辑台会把「对话」「模板」这两块整页视图借进右栏。
+ * 切到别的视图时必须还回去，否则 #view-chat / #view-templates 只剩左栏，
+ * 看起来就是一张空白页（从参考片点「带进对话」正好会撞上）。
+ */
+function relayoutSharedPanels(view) {
+  const inTimeline = view === 'timeline';
+  const chat = document.querySelector('.chat');
+  const chatHome = document.querySelector('#view-chat');
+  const chatHost = document.querySelector('#tlChatHost');
+  if (chat && chatHome && chatHost) {
+    const target = inTimeline ? chatHost : chatHome;
+    if (chat.parentElement !== target) target.append(chat);
+  }
+  const tpl = document.querySelector('#view-templates');
+  const tplHost = document.querySelector('#tlTplHost');
+  if (tpl && tplHost) {
+    if (inTimeline) {
+      if (tpl.parentElement !== tplHost) tplHost.append(tpl);
+    } else if (tpl.parentElement !== document.body) {
+      document.body.append(tpl);
+    }
+  }
+}
+
+function currentViewName() {
+  const m = location.hash.match(/^#(chat|templates|reference|timeline)(\/|$)/);
+  return m ? m[1] : 'chat';
+}
+
+window.__relayoutSharedPanels = relayoutSharedPanels;
+relayoutSharedPanels(currentViewName());
+
 // ── 内置素材库（OpenFilm 精选）──────────────────────
 const LIB_LABELS = { all: '全部', music: '音乐', sfx: '音效', sticker: '贴纸', lut: '滤镜' };
 let libAudio = null;

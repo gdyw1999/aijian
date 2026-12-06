@@ -21,6 +21,21 @@ export function systemMessage() {
   return { role: 'system', content: SYSTEM_PROMPT };
 }
 
+/**
+ * 这个供应商大概能不能看图（参考片「看画面」那一层要用）。
+ * 显式写了 vision:true/false 就照它；没写按模型名猜，猜不出来就当能试（失败会退回纯文本方案）。
+ */
+export function looksVisionCapable(provider) {
+  if (!provider) return false;
+  if (provider.vision === true) return true;
+  if (provider.vision === false) return false;
+  if (String(provider.kind ?? '').toLowerCase() === 'mock') return false;
+  const name = `${provider.model ?? ''} ${provider.label ?? ''}`.toLowerCase();
+  if (/(vl|vision|kimi|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|gemini|glm-4v|internvl|llava|doubao-1\.5-vision|qwen2?\.5?-vl)/i.test(name)) return true;
+  // 名字看不出来的：anthropic 协议默认不发图（很多兼容端点并不支持），openai 兼容的交给模型自己报错
+  return String(provider.kind ?? 'openai').toLowerCase() !== 'anthropic';
+}
+
 /** 供应商地址归一化：去掉结尾斜杠和误贴进来的具体路径 */
 function baseFor(provider) {
   return String(provider.baseURL ?? '')
@@ -175,7 +190,7 @@ function toAnthropicMessages(messages) {
   for (const m of messages) {
     if (!m || m.role === 'system') continue;
     if (m.role === 'user') {
-      out.push({ role: 'user', content: String(m.content ?? '') });
+      out.push({ role: 'user', content: toAnthropicUserContent(m.content) });
       continue;
     }
     if (m.role === 'assistant') {
@@ -206,6 +221,28 @@ function toAnthropicMessages(messages) {
     }
   }
   return out;
+}
+
+/**
+ * OpenAI 形状的 user content → Anthropic 形状。
+ * 带图的请求（参考片看画面）会传数组 content；以前直接 String() 会变成 "[object Object]"，
+ * 模型那边只会回一句看不懂的报错。这里把 data:image/...;base64 转成 Anthropic 的 image 块。
+ */
+function toAnthropicUserContent(content) {
+  if (!Array.isArray(content)) return String(content ?? '');
+  const blocks = [];
+  for (const part of content) {
+    if (!part) continue;
+    if (part.type === 'text') {
+      blocks.push({ type: 'text', text: String(part.text ?? '') });
+    } else if (part.type === 'image_url') {
+      const url = String(part.image_url?.url ?? '');
+      const m = url.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i);
+      if (m) blocks.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+      else if (url) blocks.push({ type: 'text', text: `（图片：${url}）` });
+    }
+  }
+  return blocks.length ? blocks : '';
 }
 
 function safeParse(text) {

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
 import { runTurn } from './lib/agent.mjs';
-import { chat } from './lib/providers.mjs';
+import { chat, looksVisionCapable } from './lib/providers.mjs';
 import { callTool, engineState } from './lib/engine.mjs';
 import { describeProviders, loadSettings, saveSettings } from './lib/settings.mjs';
 import { analyze, inkBox, regionChange, toBrief } from './lib/reference.mjs';
@@ -622,10 +622,14 @@ const server = createServer(async (req, res) => {
 
     // ── 助手 / 引擎 ───────────────────────────────
     if (req.method === 'GET' && pathname === '/api/state') {
+      const settings = loadSettings();
       return sendJson(res, 200, {
         engine: await engineState(),
-        providers: describeProviders(),
-        defaultProvider: loadSettings().defaultProvider,
+        providers: describeProviders().map((p) => ({
+          ...p,
+          vision: looksVisionCapable(settings.providers.find((x) => x.id === p.id) ?? p),
+        })),
+        defaultProvider: settings.defaultProvider,
         paths: P.ENV_INFO,
       });
     }
@@ -860,11 +864,22 @@ const server = createServer(async (req, res) => {
       // 第 ④ 层：抽关键帧交给视觉模型看画面（失败不影响纯文本方案）
       let frames = [];
       let visionError = null;
+      let visionProviderId = null;
       if (body.vision) {
-        const visionProvider = body.visionProviderId ?? providerId;
-        const seen = await analyzeFrames(visionProvider, { path: body.path, shots, max: body.visionMax ?? 12 });
-        frames = seen.descriptions;
-        visionError = seen.error;
+        const list = loadSettings().providers ?? [];
+        // 显式指定 > 能看图的供应商；绝不把图塞给不支持图片的默认文本模型
+        // （以前默认发回默认助手，anthropic 协议把图片数组变成 "[object Object]"，用户只看到一句看不懂的报错）
+        const picked = body.visionProviderId
+          ? list.find((p) => p.id === body.visionProviderId)
+          : list.find((p) => looksVisionCapable(p));
+        if (!picked) {
+          visionError = '没有能看画面的模型：在设置里选一个支持图片的供应商（例如 Kimi），或先关掉「看画面」';
+        } else {
+          visionProviderId = picked.id;
+          const seen = await analyzeFrames(picked.id, { path: body.path, shots, max: body.visionMax ?? 12 });
+          frames = seen.descriptions;
+          visionError = seen.error;
+        }
       }
 
       try {
@@ -877,12 +892,12 @@ const server = createServer(async (req, res) => {
           frames,
           visionError,
           providerId,
-          visionProviderId: body.vision ? (body.visionProviderId ?? providerId) : null,
+          visionProviderId,
         });
       } catch (e) {
         return sendJson(res, 502, {
           error: e.message, brief: toBrief(result), cues, asrError,
-          shots, frames, visionError, providerId,
+          shots, frames, visionError, providerId, visionProviderId,
         });
       }
     }

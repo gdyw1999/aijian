@@ -127,15 +127,16 @@ async function aiPlan() {
   const old = btn.textContent;
   const withAsr = $('#refAsr')?.checked ?? true;
   const withVision = $('#refVision')?.checked ?? false;
+  const visionProviderId = withVision ? ($('#refVisionProvider')?.value || undefined) : undefined;
   btn.disabled = true;
   btn.textContent = withVision ? 'AI 拆解中（识别台词 + 看画面）…' : (withAsr ? 'AI 拆解中（先识别台词）…' : 'AI 拆解中…');
   $('#refRegionOut').innerHTML = '<p class="hint">正在把镜头表和台词交给模型…首次会先跑一次语音识别，看画面还要逐镜抽帧，可能要等一会儿。</p>';
   try {
-    const r = await post('/api/reference/plan', { path, asr: withAsr, vision: withVision });
+    const r = await post('/api/reference/plan', { path, asr: withAsr, vision: withVision, visionProviderId });
     renderPlan(r);
     const notes = [];
     notes.push(r.cues?.length ? `台词 ${r.cues.length} 句` : '未带台词');
-    notes.push(r.frames?.length ? `看了 ${r.frames.length} 帧画面` : (r.visionError ? `看画面失败：${r.visionError}` : '未看画面'));
+    notes.push(r.frames?.length ? `看了 ${r.frames.length} 帧画面${r.visionProviderId ? `（${r.visionProviderId}）` : ''}` : (r.visionError ? `看画面失败：${r.visionError}` : '未看画面'));
     if (r.asrError) notes.push(`语音识别失败：${r.asrError}`);
     $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解完成 · ${notes.join(' · ')} · 模型 ${r.providerId ?? '默认'}`;
   } catch (e) {
@@ -159,13 +160,13 @@ function renderPlan(r) {
       <span class="v">${esc(String(s.shots ?? ''))}${s.source ? ` · <em>${esc(String(s.source))}</em>` : ''}${s.note ? `<br /><span class="hint">${esc(String(s.note))}</span>` : ''}</span></div>`).join('');
   const risks = (p.risks ?? []).map((x) => `<li>${esc(String(x))}</li>`).join('');
   const html = `
-    <div class="ref-facts" style="margin-top:14px">
+    <div class="ref-facts ref-list" style="margin-top:14px">
       <div class="fact ok"><span class="k">${esc(String(p.genre ?? '判断'))}</span><span class="v">${esc(String(p.summary ?? ''))}</span></div>
       <div class="fact"><span class="k">节奏</span><span class="v">平均每镜 ${num(p.pace?.avgCut)}s${p.pace?.bpm ? ` · ${num(p.pace.bpm)} BPM` : ''}${p.pace?.note ? ` · ${esc(String(p.pace.note))}` : ''}</span></div>
       <div class="fact"><span class="k">字幕建议</span><span class="v">${num(p.subtitle?.size)}px · y ${num(p.subtitle?.y)} · ${esc(String(p.subtitle?.style ?? 'box'))}${p.subtitle?.note ? ` · ${esc(String(p.subtitle.note))}` : ''}</span></div>
     </div>
-    ${rows ? `<h3 class="hint" style="margin:16px 0 6px">结构</h3><div class="ref-facts">${rows}</div>` : ''}
-    ${shots ? `<h3 class="hint" style="margin:16px 0 6px">复刻分镜（${p.replicate.length} 段）</h3><div class="ref-facts">${shots}</div>` : ''}
+    ${rows ? `<h3 class="hint" style="margin:16px 0 6px">结构</h3><div class="ref-facts ref-list">${rows}</div>` : ''}
+    ${shots ? `<h3 class="hint" style="margin:16px 0 6px">复刻分镜（${p.replicate.length} 段）</h3><div class="ref-facts ref-list">${shots}</div>` : ''}
     ${risks ? `<h3 class="hint" style="margin:16px 0 6px">容易翻车的点</h3><ul class="hint">${risks}</ul>` : ''}
   `;
   $('#refRegionOut').innerHTML = html;
@@ -178,7 +179,7 @@ function renderPlan(r) {
       `参考片复刻方案（${p.genre ?? ''}）`,
       p.summary ?? '',
       ...(p.replicate ?? []).map((s, i) => `${i + 1}. ${num(s.at)}s +${num(s.dur)}s：${s.shots ?? ''}${s.subtitle ? `｜字幕：${s.subtitle}` : ''}`),
-      risks ? `注意：${risks}` : '',
+      ...((p.risks ?? []).length ? ['注意：', ...p.risks.map((x) => `· ${x}`)] : []),
     ].join('\n');
     const input = document.querySelector('#input');
     if (!input) return;
@@ -276,6 +277,37 @@ function escapeHtml(s) {
 }
 
 window.__reference = { openFile };
+
+// 视觉模型：默认挑一个能看图的（Kimi 这类），名字看不出来的会标出来
+async function loadVisionProviders() {
+  const sel = $('#refVisionProvider');
+  if (!sel) return;
+  try {
+    const s = await (await fetch('/api/state')).json();
+    const list = (s.providers ?? []).filter((p) => p.kind !== 'mock');
+    sel.innerHTML = '';
+    for (const p of list) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.vision ? String(p.label ?? p.id) : `${p.label ?? p.id}（没标看图）`;
+      sel.append(o);
+    }
+    const first = list.find((p) => p.vision) ?? list[0];
+    if (first) sel.value = first.id;
+    if (!list.some((p) => p.vision)) {
+      sel.title = '没有标记为「能看图」的模型：看画面会退回纯文本方案';
+    }
+  } catch { /* 取不到就留空，服务端会自己挑 */ }
+}
+
+const visionToggle = $('#refVision');
+if (visionToggle) {
+  visionToggle.addEventListener('change', () => {
+    const sel = $('#refVisionProvider');
+    if (sel) sel.disabled = !visionToggle.checked;
+  });
+}
+loadVisionProviders();
 
 $('#refAnalyze').addEventListener('click', analyze);
 $('#refTimeline').addEventListener('click', toTimeline);
