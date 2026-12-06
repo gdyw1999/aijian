@@ -4,7 +4,7 @@ import { buildSrt, parseSrt } from './srt.js';
 
 const $ = (s) => document.querySelector(s);
 
-const LABEL_W = 96;
+const LABEL_W = 68;   // 与 skin.css 里 .tl-track-label 的宽度一致，改了宽度这里也要改
 const MIN_ZOOM = 8;
 const MAX_ZOOM = 400;
 
