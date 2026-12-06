@@ -116,6 +116,76 @@ async function scaffold() {
     btn.textContent = '生成工程骨架';
   }
 }
+// 参考片 + AI：把体检数据和台词交给模型，产出一份「复刻方案」
+async function aiPlan() {
+  const path = refPathValue();
+  if (!path) {
+    $('#refBrief').textContent = '先在左边填参考片的完整路径。';
+    return;
+  }
+  const btn = $('#refPlan');
+  const old = btn.textContent;
+  const withAsr = $('#refAsr')?.checked ?? true;
+  btn.disabled = true;
+  btn.textContent = withAsr ? 'AI 拆解中（先识别台词）…' : 'AI 拆解中…';
+  $('#refRegionOut').innerHTML = '<p class="hint">正在把镜头表和台词交给模型…首次会先跑一次语音识别，可能要等一会儿。</p>';
+  try {
+    const r = await post('/api/reference/plan', { path, asr: withAsr });
+    renderPlan(r);
+    const note = r.asrError ? `（语音识别失败：${r.asrError}）` : (r.cues?.length ? `台词 ${r.cues.length} 句` : '未带台词');
+    $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解完成 · ${note} · 模型 ${r.providerId ?? '默认'}`;
+  } catch (e) {
+    $('#refBrief').textContent = `${lastBrief}\n\nAI 拆解失败：${e.message}`;
+    $('#refRegionOut').innerHTML = `<p class="hint">${escapeHtml(e.message)}</p>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+function renderPlan(r) {
+  const p = r.plan ?? {};
+  const esc = escapeHtml;
+  const num = (v) => (v == null || v === '' ? '—' : String(v));
+  const rows = (p.structure ?? []).map((s) => `
+    <div class="fact"><span class="k">${num(s.from)}–${num(s.to)}s · ${esc(String(s.role ?? ''))}</span>
+      <span class="v">${esc(String(s.how ?? ''))}</span></div>`).join('');
+  const shots = (p.replicate ?? []).map((s, i) => `
+    <div class="fact"><span class="k">镜头 ${i + 1} · ${num(s.at)}s +${num(s.dur)}s</span>
+      <span class="v">${esc(String(s.shots ?? ''))}${s.source ? ` · <em>${esc(String(s.source))}</em>` : ''}${s.note ? `<br /><span class="hint">${esc(String(s.note))}</span>` : ''}</span></div>`).join('');
+  const risks = (p.risks ?? []).map((x) => `<li>${esc(String(x))}</li>`).join('');
+  const html = `
+    <div class="ref-facts" style="margin-top:14px">
+      <div class="fact ok"><span class="k">${esc(String(p.genre ?? '判断'))}</span><span class="v">${esc(String(p.summary ?? ''))}</span></div>
+      <div class="fact"><span class="k">节奏</span><span class="v">平均每镜 ${num(p.pace?.avgCut)}s${p.pace?.bpm ? ` · ${num(p.pace.bpm)} BPM` : ''}${p.pace?.note ? ` · ${esc(String(p.pace.note))}` : ''}</span></div>
+      <div class="fact"><span class="k">字幕建议</span><span class="v">${num(p.subtitle?.size)}px · y ${num(p.subtitle?.y)} · ${esc(String(p.subtitle?.style ?? 'box'))}${p.subtitle?.note ? ` · ${esc(String(p.subtitle.note))}` : ''}</span></div>
+    </div>
+    ${rows ? `<h3 class="hint" style="margin:16px 0 6px">结构</h3><div class="ref-facts">${rows}</div>` : ''}
+    ${shots ? `<h3 class="hint" style="margin:16px 0 6px">复刻分镜（${p.replicate.length} 段）</h3><div class="ref-facts">${shots}</div>` : ''}
+    ${risks ? `<h3 class="hint" style="margin:16px 0 6px">容易翻车的点</h3><ul class="hint">${risks}</ul>` : ''}
+  `;
+  $('#refRegionOut').innerHTML = html;
+  const el = document.createElement('button');
+  el.className = 'ghost';
+  el.style.marginTop = '12px';
+  el.textContent = '把这份方案带进对话';
+  el.addEventListener('click', () => {
+    const text = [
+      `参考片复刻方案（${p.genre ?? ''}）`,
+      p.summary ?? '',
+      ...(p.replicate ?? []).map((s, i) => `${i + 1}. ${num(s.at)}s +${num(s.dur)}s：${s.shots ?? ''}${s.subtitle ? `｜字幕：${s.subtitle}` : ''}`),
+      risks ? `注意：${risks}` : '',
+    ].join('\n');
+    const input = document.querySelector('#input');
+    if (!input) return;
+    input.value = text;
+    input.dispatchEvent(new Event('input'));
+    window.__home?.showView?.('chat');
+    input.focus();
+  });
+  $('#refRegionOut').append(el);
+}
+
 // 参考片 → ai剪 自己的时间线工程：按镜头切好铺进轨道，直接进剪辑台改
 async function toTimeline() {
   const path = refPathValue();
@@ -229,4 +299,5 @@ if (refView) {
 $('#refRegion').addEventListener('click', region);
 $('#refToChat').addEventListener('click', toChat);
 $('#refScaffold').addEventListener('click', scaffold);
+$('#refPlan')?.addEventListener('click', aiPlan);
 $('#refPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyze(); });

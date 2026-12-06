@@ -11,6 +11,7 @@ import { chat } from './lib/providers.mjs';
 import { callTool, engineState } from './lib/engine.mjs';
 import { describeProviders, loadSettings, saveSettings } from './lib/settings.mjs';
 import { analyze, inkBox, regionChange, toBrief } from './lib/reference.mjs';
+import { planWithAI, shotsFromAnalysis } from './lib/reference-plan.mjs';
 import { scaffoldProject } from './lib/scaffold.mjs';
 import {
   emptyProject, listProjects, loadProject, normalizeProject, probeMedia, projectPath, saveProject, withAspect,
@@ -816,6 +817,46 @@ const server = createServer(async (req, res) => {
 
       const made = scaffoldProject(body.path, result, { name: body.name, root: body.root, cues });
       return sendJson(res, 200, { ...made, brief: toBrief(result), asrError });
+    }
+
+    // 参考片 + AI：把体检数据和台词交给模型，产出一份「复刻方案」
+    if (req.method === 'POST' && pathname === '/api/reference/plan') {
+      const body = await readBody(req);
+      if (!body.path) return sendJson(res, 400, { error: '缺少 path' });
+      if (!requireFile(res, body.path)) return;
+
+      const cached = lastAnalysis && lastAnalysis.path === body.path && Date.now() - lastAnalysis.at < 5 * 60_000;
+      const result = cached ? lastAnalysis.result : await analyze(body.path, {});
+      if (!cached) lastAnalysis = { path: body.path, at: Date.now(), result };
+
+      let cues = Array.isArray(body.cues) ? body.cues : (lastAnalysis?.cues ?? []);
+      let asrError = null;
+      if (!cues.length && body.asr) {
+        try {
+          const t = await transcribe(body.path, { model: body.model ?? 'base', language: 'zh' });
+          cues = t.cues ?? [];
+        } catch (e) {
+          asrError = e.message;
+        }
+        if (lastAnalysis?.path === body.path) lastAnalysis.cues = cues;
+      }
+
+      const providerId = body.providerId ?? loadSettings().defaultProvider;
+      try {
+        const { plan, digest } = await planWithAI(providerId, {
+          analysis: result, cues, target: body.target, path: body.path,
+        });
+        return sendJson(res, 200, {
+          plan, digest, brief: toBrief(result), cues, asrError,
+          shots: shotsFromAnalysis(result),
+          providerId,
+        });
+      } catch (e) {
+        return sendJson(res, 502, {
+          error: e.message, brief: toBrief(result), cues, asrError,
+          shots: shotsFromAnalysis(result), providerId,
+        });
+      }
     }
 
     // 参考片 → 时间线工程：按镜头切点把源片铺到轨道上，出来直接能剪

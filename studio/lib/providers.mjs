@@ -48,7 +48,7 @@ function openaiBase(provider) {
   return base;
 }
 
-export async function chat(providerId, messages, tools) {
+export async function chat(providerId, messages, tools, options = {}) {
   const settings = loadSettings();
   const provider = settings.providers.find((p) => p.id === providerId);
   if (!provider) throw new Error(`未知助手：${providerId}`);
@@ -58,15 +58,16 @@ export async function chat(providerId, messages, tools) {
   const key = resolveKey(provider);
   if (!key) throw new Error(`${provider.label} 还没配置钥匙`);
 
-  if (protocolOf(provider) === 'anthropic') return anthropicChat(provider, key, messages, tools);
-  return openaiChat(provider, key, messages, tools);
+  if (protocolOf(provider) === 'anthropic') return anthropicChat(provider, key, messages, tools, options);
+  return openaiChat(provider, key, messages, tools, options);
 }
 
-async function openaiChat(provider, key, messages, tools) {
+async function openaiChat(provider, key, messages, tools, options = {}) {
   const body = {
     model: provider.model,
     messages,
     temperature: 0.3,
+    max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 4096,
   };
   if (tools?.length) {
     body.tools = tools;
@@ -99,7 +100,7 @@ async function openaiChat(provider, key, messages, tools) {
 }
 
 /** Anthropic Messages：请求/回包格式跟 OpenAI 完全不一样，这里做双向翻译 */
-async function anthropicChat(provider, key, messages, tools) {
+async function anthropicChat(provider, key, messages, tools, options = {}) {
   const system = messages
     .filter((m) => m.role === 'system')
     .map((m) => String(m.content ?? ''))
@@ -107,7 +108,7 @@ async function anthropicChat(provider, key, messages, tools) {
 
   const body = {
     model: provider.model,
-    max_tokens: Number(provider.maxTokens) > 0 ? Number(provider.maxTokens) : 4096,
+    max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : (Number(provider.maxTokens) > 0 ? Number(provider.maxTokens) : 4096),
     temperature: 0.3,
     messages: toAnthropicMessages(messages),
   };
