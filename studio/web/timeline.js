@@ -554,6 +554,7 @@ function renderTracks() {
     lane.style.width = `${p.duration * state.zoom}px`;
     lane.addEventListener('pointerdown', (e) => {
       if (e.target !== lane) return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
       e.preventDefault();
       beginMarquee(e);
     });
@@ -736,6 +737,162 @@ function bindTrackMenuDismiss() {
 }
 bindTrackMenuDismiss();
 
+// ── 片段：剪贴板 / 批量操作 / 右键菜单 ─────────────
+let clipClipboard = null;
+
+/** 当前选中（主选 + Shift 多选）的片段清单 */
+function selectionClips() {
+  const sel = selectedClip();
+  if (!sel) return [];
+  const ids = new Set([sel.clip.id, ...state.extra]);
+  const out = [];
+  for (const t of state.project.tracks) {
+    for (const c of t.clips) if (ids.has(c.id)) out.push({ track: t, clip: c });
+  }
+  return out;
+}
+
+function copySelection() {
+  const items = selectionClips();
+  if (!items.length) { flash('先选中片段'); return false; }
+  const base = Math.min(...items.map((x) => x.clip.start));
+  clipClipboard = items.map(({ track, clip }) => ({
+    trackId: track.id,
+    kind: track.kind,
+    offset: Math.round((clip.start - base) * 1000) / 1000,
+    data: structuredClone(clip),
+  }));
+  flash(`已复制 ${items.length} 个片段`);
+  return true;
+}
+
+/** 粘贴到播放头（保持片段之间的相对位置），落在同一条轨上 */
+function pasteClipboard({ at = state.time } = {}) {
+  if (!clipClipboard?.length) { flash('剪贴板是空的'); return []; }
+  snapshot();
+  const made = [];
+  for (const item of clipClipboard) {
+    const track = state.project.tracks.find((t) => t.id === item.trackId)
+      ?? state.project.tracks.find((t) => t.kind === item.kind && clipFitsTrack(item.data, t));
+    if (!track || track.locked) continue;
+    const clip = structuredClone(item.data);
+    clip.id = uid(clip.kind === 'text' ? 't' : clip.kind === 'audio' ? 'a' : 'v');
+    clip.start = Math.round(Math.max(0, at + item.offset) * 100) / 100;
+    track.clips.push(clip);
+    made.push({ track, clip });
+  }
+  if (!made.length) {
+    state.undo.pop();
+    flash('没有能放的轨道');
+    return [];
+  }
+  for (const t of state.project.tracks) t.clips.sort((a, b) => a.start - b.start);
+  state.selected = { trackId: made[0].track.id, clipId: made[0].clip.id };
+  state.extra = new Set(made.slice(1).map((x) => x.clip.id));
+  growDuration();
+  renderAll();
+  save();
+  flash(`已粘贴 ${made.length} 个片段`);
+  return made;
+}
+
+/** 复制一份：接在当前选区后面 */
+function duplicateSelection() {
+  const items = selectionClips();
+  if (!items.length) { flash('先选中片段'); return; }
+  const end = Math.max(...items.map((x) => x.clip.start + x.clip.duration));
+  if (!copySelection()) return;
+  pasteClipboard({ at: Math.round(end * 100) / 100 });
+}
+
+/** 批量加溶解转场（每段和同轨前一段重叠） */
+function batchTransition() {
+  const items = selectionClips();
+  if (!items.length) return;
+  snapshot();
+  let n = 0;
+  for (const { track, clip } of items) {
+    const i = track.clips.indexOf(clip);
+    const prev = i > 0 ? track.clips[i - 1] : null;
+    if (!prev) {
+      clip.fadeIn = Math.max(clip.fadeIn ?? 0, Math.min(0.5, clip.duration / 3));
+      n += 1;
+      continue;
+    }
+    const d = Math.min(0.6, prev.duration / 2, clip.duration / 3);
+    clip.start = Math.round(Math.max(prev.start + 0.1, clip.start - d) * 100) / 100;
+    clip.duration = Math.round((clip.duration + d) * 100) / 100;
+    clip.transitionIn = { type: 'dissolve', duration: Math.round(d * 100) / 100 };
+    n += 1;
+  }
+  for (const t of state.project.tracks) t.clips.sort((a, b) => a.start - b.start);
+  renderAll();
+  save();
+  flash(`已给 ${n} 个片段加转场`);
+}
+
+/** 批量淡入淡出 */
+function batchFade(seconds = 0.3) {
+  const items = selectionClips();
+  if (!items.length) return;
+  snapshot();
+  for (const { clip } of items) {
+    const d = Math.min(seconds, clip.duration / 3);
+    clip.fadeIn = Math.round(d * 100) / 100;
+    clip.fadeOut = Math.round(d * 100) / 100;
+  }
+  renderAll();
+  save();
+  flash(`已给 ${items.length} 个片段加淡入淡出`);
+}
+
+/** 片段右键菜单：拆分 / 复制粘贴 / 批量转场 / 成组 / 删除 */
+function openClipMenu(e, track, clip) {
+  const sel = selectedClip();
+  const inSelection = sel && (sel.clip.id === clip.id || state.extra.has(clip.id));
+  if (!inSelection) {
+    state.selected = { trackId: track.id, clipId: clip.id };
+    state.extra.clear();
+    renderAll();
+  }
+  closeTrackMenu();
+  const items = selectionClips();
+  const count = items.length;
+  const menu = document.createElement('div');
+  menu.className = 'tl-menu';
+  const item = (label, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener('click', () => { closeTrackMenu(); fn(); });
+    menu.append(b);
+    return b;
+  };
+  const sep = () => menu.append(document.createElement('hr'));
+
+  const t = state.time;
+  const canSplit = t > clip.start + 0.05 && t < clip.start + clip.duration - 0.05;
+  item(canSplit ? `在 ${t.toFixed(2)}s 处拆分` : '在播放头处拆分（播放头不在这段里）', () => {
+    if (!canSplit) { flash('先把播放头挪到这段里'); return; }
+    splitClipAt(track, clip, t);
+  });
+  item('复制　Ctrl+C', () => copySelection());
+  item('粘贴到播放头　Ctrl+V', () => pasteClipboard());
+  item('复制一份　Ctrl+D', () => duplicateSelection());
+  sep();
+  item(`加溶解转场（${count} 段）`, () => batchTransition());
+  item(`淡入淡出 0.3s（${count} 段）`, () => batchFade());
+  sep();
+  item(clip.groupId ? '解组' : '成组（Shift 多选）', () => (clip.groupId ? ungroupSelection() : groupSelection()));
+  sep();
+  item(`删除${count > 1 ? ` ${count} 个片段` : '片段'}　Delete`, () => deleteSelected(false), 'danger');
+
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
+  menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+}
+
 // ── 波形 ────────────────────────────────────────────
 const waveCache = new Map();
 
@@ -840,12 +997,16 @@ function buildClipEl(track, clip) {
   if (clip.kind !== 'text' && clip.src) drawWaveform(el, clip);
 
   el.addEventListener('pointerdown', (e) => {
+    // 右键是菜单，不是拖动：不拦的话右键会起一次拖动，还会往撤销栈里塞一条空记录
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (e.shiftKey) {
       e.preventDefault();
       e.stopPropagation();
-      if (state.extra.has(clip.id)) state.extra.delete(clip.id);
-      else state.extra.add(clip.id);
-      state.selected = { trackId: track.id, clipId: clip.id };
+      // Shift+点击是「往选区里加」，不是「换选区」：
+      // 第一个片段当主选，之后点到的都进 extra，多选删除才符合直觉
+      if (!state.selected) state.selected = { trackId: track.id, clipId: clip.id };
+      else if (state.extra.has(clip.id)) state.extra.delete(clip.id);
+      else if (state.selected.clipId !== clip.id) state.extra.add(clip.id);
       renderAll();
       return;
     }
@@ -857,6 +1018,11 @@ function buildClipEl(track, clip) {
       return;
     }
     beginClipDrag(e, track, clip, el);
+  });
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openClipMenu(e, track, clip);
   });
   return el;
 }
@@ -903,7 +1069,8 @@ function beginClipDrag(e, track, clip, el) {
     : rect.right - e.clientX < 8 ? 'trim-r'
       : 'move';
 
-  snapshot();
+  // 拖动不在这里 snapshot：只点一下不动的选中不该占一条撤销记录，
+  // 等 dragMove 里真的产生位移了再记（见 d.snapped）
   // 同组片段要一起动
   const companions = [];
   if (clip.groupId) {
@@ -921,7 +1088,7 @@ function beginClipDrag(e, track, clip, el) {
       if (c) companions.push({ clip: c, start0: c.start });
     }
   }
-  state.dragging = { mode, track, clip, el, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions, dropTrack: null };
+  state.dragging = { mode, track, clip, el, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions, dropTrack: null, snapped: false };
   state.fastPreview = true;
   el.setPointerCapture(e.pointerId);
   el.classList.add('tl-clip-dragging');
@@ -1055,6 +1222,7 @@ function hideDragTip() {
 function dragMove(ev) {
   const d = state.dragging;
   if (!d) return;
+  if (!d.snapped) { snapshot(); d.snapped = true; }   // 第一次真位移才记撤销
   const dt = (ev.clientX - d.x0) / state.zoom;
   const { clip } = d;
 
@@ -4583,11 +4751,14 @@ function boot() {
       return;
     }
     if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelection(); return; }
+    if (ctrl && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
+    if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(e.shiftKey); }
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
     if (e.key === 'm' || e.key === 'M') addMarker();
-    if (e.key === 'c' || e.key === 'C') { state.blade = !state.blade; renderTransport(); }
+    if (!ctrl && (e.key === 'c' || e.key === 'C')) { state.blade = !state.blade; renderTransport(); }
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       const d = e.key === 'ArrowLeft' ? -0.5 : 0.5;
