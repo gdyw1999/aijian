@@ -63,10 +63,12 @@ export async function chat(providerId, messages, tools, options = {}) {
 }
 
 async function openaiChat(provider, key, messages, tools, options = {}) {
+  // 有的模型（如 kimi-k3.1-pro）只接受 temperature=1，被拒时自动降级重试一次
+  const temperature = Number.isFinite(provider.temperature) ? Number(provider.temperature) : 0.3;
   const body = {
     model: provider.model,
     messages,
-    temperature: 0.3,
+    temperature,
     max_tokens: Number(options.maxTokens) > 0 ? Number(options.maxTokens) : 4096,
   };
   if (tools?.length) {
@@ -74,7 +76,7 @@ async function openaiChat(provider, key, messages, tools, options = {}) {
     body.tool_choice = 'auto';
   }
 
-  const res = await fetch(`${openaiBase(provider)}/chat/completions`, {
+  const send = () => fetch(`${openaiBase(provider)}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -82,8 +84,29 @@ async function openaiChat(provider, key, messages, tools, options = {}) {
     },
     body: JSON.stringify(body),
   });
+
+  let res = await send();
   if (!res.ok) {
     const text = await res.text().catch(() => '');
+    if (res.status === 400 && /temperature/i.test(text) && body.temperature !== 1) {
+      body.temperature = 1;
+      const retry = await send();
+      if (retry.ok) {
+        const data = await retry.json();
+        const message = data.choices?.[0]?.message ?? {};
+        return {
+          text: message.content ?? '',
+          toolCalls: (message.tool_calls ?? []).map((c) => ({
+            id: c.id,
+            name: c.function?.name,
+            args: safeParse(c.function?.arguments),
+          })),
+          rawMessage: message,
+        };
+      }
+      const retryText = await retry.text().catch(() => '');
+      throw new Error(`${provider.label} 返回 ${retry.status}: ${retryText.slice(0, 300)}`);
+    }
     throw new Error(`${provider.label} 返回 ${res.status}: ${text.slice(0, 300)}`);
   }
   const data = await res.json();
