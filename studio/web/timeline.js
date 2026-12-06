@@ -804,6 +804,7 @@ function snapTime(t, ignoreClip, disabled = false) {
   const p = state.project;
   if (!p || !state.snap || disabled) {
     state.lastSnap = null;
+    paintSnapLine();
     return t;
   }
   // 8px 换算成秒：缩放越大，吸附窗口越窄，手感一致
@@ -811,9 +812,23 @@ function snapTime(t, ignoreClip, disabled = false) {
   const candidates = collectSnapTargets(p, { playhead: state.time, ignoreClipId: ignoreClip?.id ?? '' });
   const r = resolveSnap({ value: t, candidates, tolerance: tol, gridStep: state.snapGrid });
   state.lastSnap = r.snapped ? { at: r.value, kind: r.kind } : null;
+  paintSnapLine();
   return r.value;
 }
 
+let snapLine = null;
+function paintSnapLine() {
+  const snap = state.lastSnap;
+  if (!snap) { snapLine?.remove(); snapLine = null; return; }
+  if (!snapLine) {
+    snapLine = document.createElement('div');
+    snapLine.className = 'tl-snap-line';
+    document.querySelector('#tlContent')?.append(snapLine);
+  }
+  const x = LABEL_W + snap.at * state.zoom;
+  snapLine.style.left = x + 'px';
+  snapLine.dataset.kind = snap.kind || '';
+}
 let dragTip = null;
 function showDragTip(ev, text, snapped) {
   if (!dragTip) {
@@ -873,6 +888,8 @@ function dragMove(ev) {
 }
 
 function dragEnd() {
+  state.lastSnap = null;
+  paintSnapLine();
   state.dragging = null;
   state.lastSnap = null;
   state.fastPreview = false;
