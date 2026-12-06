@@ -4321,8 +4321,11 @@ function relayoutSharedPanels(view) {
   if (tpl && tplHost) {
     if (inTimeline) {
       if (tpl.parentElement !== tplHost) tplHost.append(tpl);
-    } else if (tpl.parentElement !== document.body) {
-      document.body.append(tpl);
+    } else {
+      if (tpl.parentElement !== document.body) document.body.append(tpl);
+      // 剪辑台的 showAssist('chat') 会把它 hidden 掉；还回整页视图时得按当前路由恢复，
+      // 否则 #templates 深链进来是一张空白页（只剩顶栏）
+      tpl.hidden = view !== 'templates';
     }
   }
 }
