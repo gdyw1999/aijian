@@ -2802,6 +2802,198 @@ function setZoom(z) {
 }
 
 // ── 属性面板 ────────────────────────────────────────
+// ── 关键帧曲线编辑器 ────────────────────────────────
+const KEY_CHANNELS = {
+  opacity: { label: '不透明度', min: 0, max: 1 },
+  scale: { label: '缩放', min: 0.2, max: 3 },
+  x: { label: '横移', min: -1, max: 1 },
+  y: { label: '纵移', min: -1, max: 1 },
+  rotate: { label: '旋转', min: -180, max: 180 },
+};
+let keyChannel = 'opacity';
+
+function keyCurveValue(key, ch) {
+  const v = key?.[ch];
+  if (typeof v === 'number') return v;
+  return ch === 'scale' || ch === 'opacity' ? 1 : 0;
+}
+
+/** 关键帧曲线的可视化编辑：拖点改时间和数值，双击空白加点，右键点删点 */
+function buildKeyCurve(clip, keys) {
+  const wrap = document.createElement('div');
+  wrap.className = 'key-curve';
+
+  const head = document.createElement('div');
+  head.className = 'key-curve-head';
+  const label = document.createElement('span');
+  label.textContent = '曲线（拖动圆点）';
+  const sel = document.createElement('select');
+  for (const [id, cfg] of Object.entries(KEY_CHANNELS)) {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = cfg.label;
+    sel.append(o);
+  }
+  sel.value = keyChannel;
+  sel.addEventListener('change', () => {
+    keyChannel = sel.value;
+    renderInspector();
+  });
+  head.append(label, sel);
+
+  const cv = document.createElement('canvas');
+  cv.className = 'key-canvas';
+  cv.width = 472;
+  cv.height = 232;
+  cv.style.width = '236px';
+  cv.style.height = '116px';
+  wrap.append(head, cv);
+
+  const W = 236;
+  const H = 116;
+  const PAD = 10;
+  const cfgOf = () => KEY_CHANNELS[keyChannel] ?? KEY_CHANNELS.opacity;
+  const dur = () => Math.max(0.1, clip.duration);
+  const xOf = (t) => PAD + (clamp(t, 0, dur()) / dur()) * (W - PAD * 2);
+  const tOf = (x) => clamp((x - PAD) / (W - PAD * 2), 0, 1) * dur();
+  const yOf = (v) => {
+    const c = cfgOf();
+    const p = clamp((v - c.min) / (c.max - c.min), 0, 1);
+    return H - PAD - p * (H - PAD * 2);
+  };
+  const vOf = (y) => {
+    const c = cfgOf();
+    const p = clamp((H - PAD - y) / (H - PAD * 2), 0, 1);
+    return c.min + p * (c.max - c.min);
+  };
+  const ptOf = (ev) => {
+    const r = cv.getBoundingClientRect();
+    return { x: ((ev.clientX - r.left) / r.width) * W, y: ((ev.clientY - r.top) / r.height) * H };
+  };
+
+  const paint = () => {
+    const g = cv.getContext('2d');
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#0d0d13';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,.07)';
+    g.lineWidth = 1;
+    for (let i = 1; i < 4; i += 1) {
+      const x = PAD + ((W - PAD * 2) * i) / 4;
+      const y = PAD + ((H - PAD * 2) * i) / 4;
+      g.beginPath(); g.moveTo(x, PAD); g.lineTo(x, H - PAD); g.stroke();
+      g.beginPath(); g.moveTo(PAD, y); g.lineTo(W - PAD, y); g.stroke();
+    }
+    // 播放头
+    const px = xOf(state.time - clip.start);
+    g.strokeStyle = 'rgba(120,108,255,.8)';
+    g.beginPath(); g.moveTo(px, PAD - 4); g.lineTo(px, H - PAD + 4); g.stroke();
+    // 曲线 + 圆点
+    const pts = [...keys].sort((a, b) => a.t - b.t);
+    if (pts.length) {
+      g.strokeStyle = '#7cf0c0';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      pts.forEach((k, i) => {
+        const x = xOf(k.t);
+        const y = yOf(keyCurveValue(k, keyChannel));
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      });
+      g.stroke();
+      for (const k of pts) {
+        const x = xOf(k.t);
+        const y = yOf(keyCurveValue(k, keyChannel));
+        g.beginPath();
+        g.arc(x, y, 3.4, 0, Math.PI * 2);
+        g.fillStyle = '#0d0d13';
+        g.fill();
+        g.strokeStyle = '#7cf0c0';
+        g.lineWidth = 1.6;
+        g.stroke();
+      }
+    } else {
+      g.fillStyle = 'rgba(255,255,255,.35)';
+      g.font = '10px system-ui, sans-serif';
+      g.fillText('双击空白处加一个关键帧', PAD + 2, H / 2);
+    }
+    // 当前值
+    const cur = keyframeAt(clip, state.time)[keyChannel];
+    g.fillStyle = 'rgba(255,255,255,.6)';
+    g.font = '10px system-ui, sans-serif';
+    g.fillText(`${cfgOf().label} ${Number(cur ?? 0).toFixed(2)}`, PAD + 2, H - 2);
+  };
+  paint();
+
+  const nearKey = (x, y) => {
+    let best = null;
+    let bestD = 10;
+    for (const k of keys) {
+      const d = Math.hypot(xOf(k.t) - x, yOf(keyCurveValue(k, keyChannel)) - y);
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    return best;
+  };
+
+  cv.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const p = ptOf(ev);
+    const hit = nearKey(p.x, p.y);
+    if (!hit) {
+      setTime(clip.start + tOf(p.x));
+      return;
+    }
+    snapshot();
+    let moved = false;
+    const move = (e2) => {
+      const q = ptOf(e2);
+      hit.t = Math.round(tOf(q.x) * 100) / 100;
+      hit[keyChannel] = Math.round(vOf(q.y) * 1000) / 1000;
+      moved = true;
+      keys.sort((a, b) => a.t - b.t);
+      paint();
+      draw();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (!moved) { state.undo.pop(); return; }
+      renderAll();
+      save();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+
+  cv.addEventListener('dblclick', (ev) => {
+    const p = ptOf(ev);
+    if (nearKey(p.x, p.y)) return;
+    snapshot();
+    const t = Math.round(tOf(p.x) * 100) / 100;
+    const kf = keyframeAt(clip, clip.start + t);
+    keys.push({ t, ...kf, [keyChannel]: Math.round(vOf(p.y) * 1000) / 1000 });
+    keys.sort((a, b) => a.t - b.t);
+    renderAll();
+    save();
+    flash('加了一个关键帧');
+  });
+
+  cv.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    const p = ptOf(ev);
+    const hit = nearKey(p.x, p.y);
+    if (!hit) return;
+    snapshot();
+    keys.splice(keys.indexOf(hit), 1);
+    renderAll();
+    save();
+    flash('删了一个关键帧');
+  });
+
+  return wrap;
+}
+
 function renderInspector() {
   const box = $('#tlInspBody');
   const sel = selectedClip();
@@ -3131,6 +3323,7 @@ function renderInspector() {
     save();
   });
   keyBox.querySelector('.insp-keys-head').append(addKey);
+  keyBox.append(buildKeyCurve(clip, keys));
   for (const [i, k] of keys.entries()) {
     const line = document.createElement('div');
     line.className = 'insp-key';

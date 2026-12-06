@@ -402,6 +402,36 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 关键帧曲线编辑器 */
+.key-curve { margin: 6px 0 10px; }
+.key-curve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+.key-curve-head select {
+  height: 24px;
+  max-width: 116px;
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--ink-dim);
+}
+.key-canvas {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0d0d13;
+  touch-action: none;
+  cursor: crosshair;
+}
+
 /* 拖到轨道区下方：新建轨道落点 */
 .tl-newtrack-hint {
   margin: 6px 6px 10px 68px;
