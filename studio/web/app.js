@@ -16,6 +16,8 @@ const el = {
   tip: $('#tip'),
   projectBody: $('#projectBody'),
   refreshBrief: $('#refreshBrief'),
+  chatProvider: $('#chatProvider'),
+  chatProviderState: $('#chatProviderState'),
 };
 
 async function json(url, options) {
@@ -37,6 +39,9 @@ async function boot() {
     state.providerId = s.defaultProvider;
     state.paths = s.paths ?? null;
     fillModelPick(s);
+    // 对话框的模型下拉和欢迎语要在「有没有 #provider」的早退之前处理好
+    fillChatProvider(s);
+    paintHint();
 
     if (!el.provider) { setStatus(s.engine?.connected ? 'ok' : 'bad', s.engine?.connected ? '引擎已连' : '引擎未连'); return; }
     el.provider.innerHTML = '';
@@ -53,9 +58,43 @@ async function boot() {
     } else {
       setStatus('bad', '引擎未连（阿杜没运行？）');
     }
+    fillChatProvider(s);
     paintHint();
   } catch (e) {
     setStatus('bad', `连不上本地服务：${e.message}`);
+  }
+}
+
+/** 对话面板顶部的模型下拉：跟顶栏选择框联动 */
+function fillChatProvider(s) {
+  const sel = el.chatProvider;
+  if (!sel) return;
+  const list = (s.providers || []).filter((p) => p.kind !== undefined);
+  sel.innerHTML = '';
+  for (const p of list) {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.model ? `${p.label} · ${p.model}` : p.label;
+    sel.append(opt);
+  }
+  sel.value = s.defaultProvider || state.providerId || 'mock';
+  if (!list.length) {
+    const opt = document.createElement('option');
+    opt.value = 'mock';
+    opt.textContent = '演练模式';
+    sel.append(opt);
+  }
+  if (el.chatProviderState) {
+    const p = state.providers.find((x) => x.id === sel.value);
+    el.chatProviderState.textContent = p
+      ? (p.hasKey === false ? '未填密钥' : (p.kind === 'mock' ? '不调用模型' : '就绪'))
+      : '';
+  }
+  if (!sel.dataset.wired) {
+    sel.dataset.wired = '1';
+    sel.addEventListener('change', async () => {
+      await chooseModel(sel.value);
+    });
   }
 }
 
@@ -130,8 +169,18 @@ function addMessage(role, text, traces = []) {
   return article;
 }
 
+// 对话面板用哪个供应商：面板里的下拉 > 顶栏下拉 > 后端默认值
+function currentProviderId() {
+  const id = (el.chatProvider && el.chatProvider.value)
+    || (el.provider && el.provider.value)
+    || (document.querySelector('#modelPick') || {}).value
+    || state.providerId
+    || 'mock';
+  return id;
+}
+
 function providerLabel() {
-  const p = state.providers.find((x) => x.id === el.provider.value);
+  const p = state.providers.find((x) => x.id === currentProviderId());
   return p ? p.label : '助手';
 }
 
@@ -153,7 +202,7 @@ async function send() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        providerId: el.provider.value,
+        providerId: currentProviderId(),
         messages: state.history,
       }),
     });

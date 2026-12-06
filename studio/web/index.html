@@ -158,6 +158,11 @@
   </aside>
 
   <section class="chat">
+    <div class="chat-bar">
+      <span class="chat-bar-label">模型</span>
+      <select id="chatProvider" class="chat-provider" title="用哪个供应商来聊"></select>
+      <span class="chat-bar-state" id="chatProviderState"></span>
+    </div>
     <div class="messages" id="messages">
       <article class="msg assistant">
         <div class="who">阿杜助教</div>
@@ -175,8 +180,7 @@
         <button id="send">发送</button>
       </div>
     </footer>
-  </section>
-</main>
+  </section></main>
 
 <main id="view-templates" hidden>
   <aside class="panel">
