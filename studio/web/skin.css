@@ -402,6 +402,21 @@ textarea:focus {
 .tl-track.locked .tl-clip { cursor: default !important; }
 .tl-lock { font-size: 9px; opacity: .8; }
 
+/* 素材库：分页按钮 + 音频迷你波形 */
+.lib-more {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin: 10px 0;
+}
+.lib-thumb.lib-wave {
+  background: #0d0d13;
+  border-radius: 8px;
+  display: block;
+  width: 100%;
+  height: 64px;
+  object-fit: cover;
+}
+
 /* 字幕工作台：批量勾选 / 行内编辑 */
 .subs-batch { margin-top: 8px; }
 .subs-batch input[type="text"] { width: 110px; height: 24px; font-size: 12px; }

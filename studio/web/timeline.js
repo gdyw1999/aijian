@@ -4368,7 +4368,7 @@ function renderLibTabs() {
     b.addEventListener('click', () => {
       state.libCat = cat;
       renderLibTabs();
-      renderLibList();
+      renderLibList(true);
     });
     box.append(b);
   }
@@ -4392,6 +4392,7 @@ function libCard(item) {
     icon.className = 'lib-thumb lib-icon';
     icon.textContent = item.cat === 'music' ? '♪' : '🔊';
     card.append(icon);
+    attachLibWave(card, item, icon);
   } else if (item.cat === 'sticker') {
     const img = document.createElement('img');
     img.className = 'lib-thumb sticker';
@@ -4444,7 +4445,11 @@ function libCard(item) {
   return card;
 }
 
-function renderLibList() {
+let libShown = 200;
+const libWaveCache = new Map();
+
+function renderLibList(reset = false) {
+  if (reset) libShown = 200;
   const box = $('#libList');
   if (!box) return;
   const q = ($('#libSearch')?.value ?? '').trim().toLowerCase();
@@ -4460,7 +4465,51 @@ function renderLibList() {
     return;
   }
   $('#libCount').textContent = `${items.length} 项`;
-  for (const it of items.slice(0, 500)) box.append(libCard(it));
+  for (const it of items.slice(0, libShown)) box.append(libCard(it));
+  // 以前固定只画 500 张，剩下 400 项在「全部」里根本刷不出来
+  if (items.length > libShown) {
+    const more = document.createElement('button');
+    more.className = 'ghost small lib-more';
+    more.textContent = `再显示 200 项（还剩 ${items.length - libShown}）`;
+    more.addEventListener('click', () => {
+      libShown += 200;
+      renderLibList();
+    });
+    box.append(more);
+  }
+}
+
+/** 音频卡的迷你波形：鼠标移上去才取，取过的按素材 id 缓存 */
+function attachLibWave(card, item, thumb) {
+  let pending = false;
+  card.addEventListener('mouseenter', async () => {
+    if (pending || !item.path) return;
+    pending = true;
+    try {
+      let peaks = libWaveCache.get(item.id);
+      if (!peaks) {
+        const dur = Math.min(30, Math.max(1, (item.durationMs || 30000) / 1000));
+        const r = await api(`/api/media/waveform?path=${encodeURIComponent(item.path)}&buckets=64&start=0&duration=${dur}`);
+        if (!r.ok || !Array.isArray(r.peaks)) return;
+        peaks = r.peaks;
+        libWaveCache.set(item.id, peaks);
+      }
+      const cv = document.createElement('canvas');
+      cv.className = 'lib-thumb lib-wave';
+      cv.width = 160;
+      cv.height = 64;
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.fillStyle = 'rgba(124,108,255,.75)';
+      const n = peaks.length;
+      peaks.forEach((p, i) => {
+        const h = Math.max(1, Math.round(p * cv.height * 0.9));
+        const x = Math.round((i / n) * cv.width);
+        g.fillRect(x, Math.round((cv.height - h) / 2), Math.max(1, cv.width / n - 1), h);
+      });
+      thumb.replaceWith(cv);
+    } catch { /* 取不到波形就算了，图标也能用 */ }
+  });
 }
 
 /** 音乐/音效 → 音频轨，落在播放头 */
@@ -5120,7 +5169,7 @@ function boot() {
     });
   });
   $('#libClose')?.addEventListener('click', () => { $('#libPanel').hidden = true; if (libAudio) { libAudio.pause(); libAudio = null; } });
-  $('#libSearch')?.addEventListener('input', renderLibList);
+  $('#libSearch')?.addEventListener('input', () => renderLibList(true));
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#libPanel')?.hidden) { $('#libPanel').hidden = true; if (libAudio) { libAudio.pause(); libAudio = null; } }
   });
