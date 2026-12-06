@@ -409,3 +409,14 @@ textarea:focus {
   letter-spacing: .06em;
 }
 .tl-inspector h3:first-child, .tl-inspector .insp-title:first-child { border-top: none !important; margin-top: 0 !important; padding-top: 0 !important; }
+/* 多帧缩略：每格一张，横向铺满片段 */
+.tl-thumb-tile {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-size: cover;
+  background-position: center;
+  border-right: 1px solid rgba(0, 0, 0, .35);
+}
+.tl-clip-thumbs .tl-thumb-tile:first-child { border-radius: 4px 0 0 4px; }
+.tl-clip-thumbs .tl-thumb-tile:last-child { border-radius: 0 4px 4px 0; border-right: none; }

@@ -626,11 +626,21 @@ function buildClipEl(track, clip) {
   el.style.width = `${Math.max(6, clip.duration * state.zoom)}px`;
   el.dataset.clipId = clip.id;
 
-  // 视频/图片片段：左边挂一张缩略帧，条状重复，做出「胶片」的感觉
+  // 视频/图片片段：按宽度铺 N 张缩略帧，做出胶片条的感觉
   if (clip.kind !== 'text' && clip.kind !== 'audio' && clip.src) {
     const strip = document.createElement('i');
     strip.className = 'tl-clip-thumbs';
-    strip.style.backgroundImage = 'url(/api/media/thumb?w=160&path=' + encodeURIComponent(clip.src) + ')';
+    const px = Math.max(6, (clip.duration ?? 0) * state.zoom);
+    const n = Math.min(12, Math.max(2, Math.round(px / 64)));
+    for (let i = 0; i < n; i += 1) {
+      const tile = document.createElement('b');
+      tile.className = 'tl-thumb-tile';
+      tile.style.left = (i * (100 / n)) + '%';
+      tile.style.width = (100 / n) + '%';
+      const srcT = (clip.in ?? 0) + (i / n) * (clip.duration ?? 0) * (clip.speed ?? 1);
+      tile.style.backgroundImage = 'url(/api/media/thumb?w=120&t=' + srcT.toFixed(2) + '&path=' + encodeURIComponent(clip.src) + ')';
+      strip.append(tile);
+    }
     el.append(strip);
   }
   const name = clip.kind === 'text' ? clip.text : clip.label;
