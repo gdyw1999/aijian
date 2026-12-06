@@ -3993,37 +3993,48 @@ async function autoMusic() {
   }
 }
 
-/** 多版本出片：一次导出多个画幅 */
-async function batchExport() {
-  const pick = window.prompt('出哪些版本？\n1 = 16:9 + 9:16\n2 = 16:9 + 9:16 + 1:1\n3 = 只出 9:16', '1');
-  if (!pick) return;
-  const map = {
-    1: [{ aspect: '16:9' }, { aspect: '9:16' }],
-    2: [{ aspect: '16:9' }, { aspect: '9:16' }, { aspect: '1:1' }],
-    3: [{ aspect: '9:16' }],
-  };
-  const variants = map[pick.trim()] ?? map[1];
-  await save();
+/** 多版本出片：一次排队导出多个画幅，进度和下载链接都落在工具栏 */
+async function batchExport(variants) {
   const out = document.querySelector('#tlBatchOut');
-  out.innerHTML = '<div class="row">正在导出…</div>';
+  const bar = $('#tlExportBar');
+  const fill = $('#tlExportFill');
+  const text = $('#tlExportText');
+  if (!Array.isArray(variants) || !variants.length) return;
+  if (out) out.innerHTML = '<div class="row"><span>排队中…</span><span></span></div>';
+  if (bar) bar.hidden = false;
+  if (fill) fill.style.width = '0%';
+  if (text) text.textContent = `多版本导出（${variants.length} 版）…`;
+
+  const render = (st) => {
+    const done = st.variants.filter((v) => v.status === 'done').length;
+    if (out) {
+      out.innerHTML = st.variants.map((v) => `<div class="row"><span>${v.aspect || '原始'}</span><span>${
+        v.status === 'done' ? `<a href="${v.file}" download>下载</a>`
+          : v.status === 'failed' ? '失败'
+            : v.status === 'running' ? '导出中' : '排队中'
+      }</span></div>`).join('');
+    }
+    if (fill) fill.style.width = `${Math.round((done / st.variants.length) * 100)}%`;
+    if (text) text.textContent = `多版本导出 ${done}/${st.variants.length}`;
+  };
+
   try {
-    const { batchId } = await api('/api/export/batch', {
-      method: 'POST',
-      body: JSON.stringify({ project: state.project, variants }),
-    });
-    for (let i = 0; i < 240; i += 1) {
+    const { batchId } = await api('/api/export/batch', { project: state.project, variants });
+    for (let i = 0; i < 900; i += 1) {
       await new Promise((r) => setTimeout(r, 1500));
       const st = await api('/api/export/batch?id=' + encodeURIComponent(batchId));
-      const running = st.variants.filter((v) => v.status === 'running' || v.status === 'waiting').length;
-      out.innerHTML = st.variants.map((v) => `<div class="row"><span>${v.aspect || '原始'} ${v.fit === 'cover' ? '铺满' : '留黑'}</span><span>${v.status === 'done' ? '完成' : v.status === 'failed' ? '失败' : '排队中'}</span></div>`).join('');
-      if (!running) {
-        out.innerHTML = st.variants.map((v) => `<div class="row"><span>${v.aspect || '原始'}</span><span>${v.status === 'done' ? `<a href="${v.file}" download>下载</a>` : '失败'}</span></div>`).join('');
-        flash(st.status === 'done' ? '多版本导出完成' : '部分版本失败');
-        break;
+      render(st);
+      if (!st.variants.some((v) => v.status === 'running' || v.status === 'waiting')) {
+        if (text) text.textContent = st.status === 'done' ? `多版本导出完成（${st.variants.length} 版）` : '部分版本失败';
+        flash(st.status === 'done' ? `多版本导出完成：${st.variants.length} 版` : '部分版本失败，看工具栏里的状态');
+        return;
       }
     }
+    if (text) text.textContent = '多版本导出超时，去导出历史里看';
   } catch (e) {
-    out.innerHTML = `<div class="row">失败：${e.message}</div>`;
+    if (out) out.innerHTML = `<div class="row"><span>失败：${escapeHtml(e.message)}</span><span></span></div>`;
+    if (text) text.textContent = `多版本导出失败：${e.message}`;
+    if (bar) bar.hidden = false;
   }
 }
 
@@ -5164,15 +5175,37 @@ function boot() {
     snapshot();
     const aspect = $('#exAspect').value;
     if (aspect) state.project.aspect = aspect; else delete state.project.aspect;
-    state.project.fit = $('#exFit').value;
+    const fit = $('#exFit').value;
+    state.project.fit = fit;
     state.project.captionStyle = $('#exStyle').value;
     syncAspectControls();
     const styleSel = $('#subStyle');
     if (styleSel) styleSel.value = state.project.captionStyle;
     renderAll();
     save();
+
+    // 勾了额外画幅就排队一起出；一个都没勾就走原来的单版本导出
+    const extras = [...document.querySelectorAll('.exv:checked')].map((b) => b.value);
+    const ratioOf = (w, h) => {
+      const r = w / h;
+      if (Math.abs(r - 16 / 9) < 0.03) return '16:9';
+      if (Math.abs(r - 9 / 16) < 0.03) return '9:16';
+      if (Math.abs(r - 1) < 0.03) return '1:1';
+      if (Math.abs(r - 4 / 5) < 0.03) return '4:5';
+      return 'src';
+    };
+    const baseAspect = aspect || ratioOf(state.project.width || 16, state.project.height || 9);
+    const variants = [{ aspect: aspect || '', fit }];
+    const seen = new Set([baseAspect]);
+    for (const a of extras) {
+      if (seen.has(a)) continue;   // 和原画幅一样就不重复出一遍
+      seen.add(a);
+      variants.push({ aspect: a, fit });
+    }
+
     $('#exportDialog').close();
-    exportVideo();
+    if (variants.length > 1) batchExport(variants);
+    else exportVideo();
   });
   initCodecSelect();
   $('#tlPack').addEventListener('click', packSequence);
@@ -5182,7 +5215,12 @@ function boot() {
   $('#tlAuto').addEventListener('click', autoFilm);
   $('#tlMusic').addEventListener('click', autoMusic);
   $('#tlProxy').addEventListener('click', makeProxies);
-  $('#tlBatch').addEventListener('click', batchExport);
+  $('#tlBatch').addEventListener('click', () => {
+    // 以前是 window.prompt（Electron 不支持，点了没反应）；现在走导出对话框里那排勾选
+    const any = document.querySelector('.exv:checked');
+    if (!any) document.querySelector('.exv[value="9:16"]')?.click();
+    openExportDialog();
+  });
   $('#tlAlbum').addEventListener('click', makeAlbum);
   $('#tlMeters').addEventListener('click', showMeters);
 

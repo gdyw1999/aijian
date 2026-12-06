@@ -432,6 +432,19 @@ textarea:focus {
 }
 .subs-row .acts { display: flex; gap: 4px; }
 
+/* 导出：多版本勾选 */
+.export-extra {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 10px 0 2px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+.export-extra label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.export-extra input[type="checkbox"] { accent-color: var(--accent); }
+
 /* 导出前体检 */
 .export-check { margin: 12px 0 4px; max-height: 220px; overflow: auto; }
 .export-check .ok-line {
