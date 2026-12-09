@@ -930,11 +930,8 @@ button.tl-play:active { transform: scale(.96); }
 
 
 
-/* 位置读数：浮在时间线右上角，不占工具条的地方 */
+/* 位置读数（在时间线右上角那一排里） */
 .tl-pos {
-  position: absolute;
-  top: 4px; right: 12px;
-  z-index: 6;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
@@ -1075,3 +1072,54 @@ button.tl-play { flex: 0 0 34px; }
 body.tl-dragging .tl-mini-view { cursor: grabbing; }
 /* 对话框里的多行提示 */
 #askMessage { white-space: pre-line; line-height: 1.7; }
+
+/* 已出片小标签 */
+button.tl-export-chip {
+  height: 26px !important;
+  padding: 0 9px !important;
+  font-size: 11px;
+  border-radius: 7px !important;
+  border: 1px solid rgba(62, 207, 142, .45) !important;
+  background: rgba(62, 207, 142, .14) !important;
+  color: #8ef0bd !important;
+  cursor: pointer;
+  flex: none;
+}
+button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
+
+/* 选中片段信息（在时间线右上角那一排里） */
+.tl-clip-info {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: #cfc6ff;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(124, 108, 255, .16);
+  border: 1px solid rgba(124, 108, 255, .38);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 时间线右上角的一排小读数 */
+.tl-corner {
+  position: absolute;
+  top: 4px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 70%;
+  overflow: hidden;
+}
+.tl-corner .tl-pos { pointer-events: none; }
+.tl-corner .tl-clip-info { pointer-events: none; }
+
+/* 右上角读数：加深底色，别让刻度数字透出来 */
+.tl-corner {
+  background: rgba(8, 8, 12, .88);
+  border: 1px solid rgba(255, 255, 255, .05);
+  border-radius: 8px;
+  padding: 2px 5px;
+}
+.tl-corner .tl-pos { background: transparent; border: 0; }

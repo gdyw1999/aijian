@@ -1093,6 +1093,7 @@ function openTimelineMenu(e, atTime) {
   item('跳到片头　Home', () => setTime(0));
   item('跳到片尾　End', () => setTime(state.project?.duration ?? 0));
   item('在播放头加标记　M', () => { seek(); addMarker(); });
+  item('字幕查找替换…', () => openSubsReplace());
   item(`按标记切分·全部轨（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers('all'));
   item(`按标记切分·只切视频（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers('video'));
   if (state.selected || state.extra.size) {
@@ -1103,6 +1104,37 @@ function openTimelineMenu(e, atTime) {
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+}
+
+/** 字幕批量查找替换 */
+async function openSubsReplace() {
+  const texts = state.project.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
+  if (!texts.length) { flash('没有字幕轨'); return; }
+  const r = await window.askForm?.({
+    title: '字幕查找替换',
+    message: `共 ${texts.length} 条字幕`,
+    okText: '替换',
+    fields: [
+      { name: 'find', label: '查找', placeholder: '要查找的文字' },
+      { name: 'with', label: '替换为', placeholder: '留空则删除匹配的文字' },
+    ],
+  });
+  if (!r) return;
+  const find = String(r.find ?? '');
+  if (!find) { flash('查找内容不能为空'); return; }
+  const withText = String(r.with ?? '');
+  let hits = 0;
+  snapshot();
+  for (const c of texts) {
+    const src = String(c.text ?? '');
+    if (!src.includes(find)) continue;
+    c.text = src.split(find).join(withText);
+    hits += src.split(find).length - 1;
+  }
+  if (!hits) { flash('没有匹配的字幕'); return; }
+  renderAll();
+  save();
+  flash(`替换了 ${hits} 处`);
 }
 
 /** 在每个标记处把同轨的片段切开 */
@@ -3127,6 +3159,28 @@ function renderTransport() {
     if (active) rateTag.textContent = playDir < 0 ? `倒放 ${playSpeed}×` : `${playRate * playSpeed}×`;
   }
   $('#tlDur').textContent = `/ ${fmt(state.project?.duration ?? 0)}`;
+  const infoTag = $('#tlClipInfo');
+  if (infoTag) {
+    const sel = selectedClip();
+    infoTag.hidden = !sel;
+    if (sel) {
+      const end = sel.clip.start + sel.clip.duration;
+      infoTag.textContent = `${sel.clip.start.toFixed(2)}–${end.toFixed(2)}s · 时长 ${sel.clip.duration.toFixed(2)}s`;
+      infoTag.title = '选中片段的起点 / 终点 / 时长';
+    }
+  }
+  // 4) 已出片小标签
+  const chip = $('#tlExportChip');
+  if (chip) {
+    const at = state.project?.lastExportAt;
+    chip.hidden = !at;
+    if (at) {
+      const d = new Date(at);
+      const pad = (x) => String(x).padStart(2, '0');
+      chip.textContent = `已出片 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      chip.title = `最近导出 ${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} · 点一下打开导出文件夹`;
+    }
+  }
   $('#tlPlay').classList.toggle('playing', state.playing);
   $('#tlZoomLabel').textContent = `${Math.round(state.zoom)} px/s`;
   $('#tlBlade').classList.toggle('on', state.blade);
@@ -6487,6 +6541,9 @@ function boot() {
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
+  $('#tlExportChip')?.addEventListener('click', () => {
+    api('/api/export/reveal', { folder: true }).then(() => flash('已打开导出文件夹')).catch(() => flash('打开文件夹失败'));
+  });
   $('#tlExport').addEventListener('click', async () => {
     const issues = preflight();
     if (issues.length) {
@@ -6637,11 +6694,33 @@ function boot() {
       return;
     }
 
-    // 点别处 → 跳到那个位置
-    const t = clamp(((e.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
-    setTime(t);
-    scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.35);
+    // 空白处：按下就跳，拖动超过 6px 就按这一段缩放
+    const timeAtX = (clientX) => clamp(((clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
+    const t0 = timeAtX(e.clientX);
+    const x0 = e.clientX;
+    setTime(t0);
+    scroller.scrollLeft = Math.max(0, t0 * state.zoom - viewW * 0.35);
     positionPlayhead();
+    let zoomed = false;
+    const move = (ev) => {
+      if (Math.abs(ev.clientX - x0) < 6) return;
+      zoomed = true;
+      const t1 = timeAtX(ev.clientX);
+      const a = Math.min(t0, t1);
+      const b = Math.max(t0, t1);
+      const span = Math.max(0.3, b - a);
+      state.zoom = clamp(viewW / span, 1, MAX_ZOOM);
+      renderAll();
+      scroller.scrollLeft = Math.max(0, a * state.zoom - 20);
+      positionPlayhead();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (zoomed) flash(`缩放到 ${(state.zoom).toFixed(0)} px/s`);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
   });
 
   window.addEventListener('keydown', (e) => {
