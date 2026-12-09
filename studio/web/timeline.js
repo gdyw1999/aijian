@@ -1375,7 +1375,7 @@ function beginClipDrag(e, track, clip, el) {
       if (c) companions.push({ clip: c, start0: c.start });
     }
   }
-  state.dragging = { mode, track, clip, el, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions, dropTrack: null, snapped: false };
+  state.dragging = { mode, track, clip, el, x0: e.clientX, start0: clip.start, dur0: clip.duration, in0: clip.in ?? 0, companions, dropTrack: null, snapped: false, scroll0: $('#tlScroll').scrollLeft, lastX: e.clientX, lastY: e.clientY };
   state.fastPreview = true;
   el.setPointerCapture(e.pointerId);
   el.classList.add('tl-clip-dragging');
@@ -1390,6 +1390,34 @@ function beginClipDrag(e, track, clip, el) {
   };
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
+
+  // 拖到视口边缘时时间线自动滚动（和拖播放头一个手感）
+  let panAlive = true;
+  let panRaf = null;
+  let lastPan = 0;
+  const pan = (ts) => {
+    const d = state.dragging;
+    if (!panAlive || !d) { panAlive = false; setEdgeFade(false, false); return; }
+    const scroller = $('#tlScroll');
+    const dt = lastPan ? Math.min(0.05, (ts - lastPan) / 1000) : 0;
+    lastPan = ts;
+    const r = scroller.getBoundingClientRect();
+    const EDGE = 60;
+    let factor = 0;
+    if (d.lastX <= r.left + EDGE) factor = -(1 - Math.max(0, (d.lastX - r.left) / EDGE));
+    else if (d.lastX >= r.right - EDGE) factor = 1 - Math.max(0, (r.right - d.lastX) / EDGE);
+    setEdgeFade(factor < -0.05, factor > 0.05);
+    if (factor !== 0 && dt > 0) {
+      const before = scroller.scrollLeft;
+      const next = Math.max(0, before + factor * state.zoom * 2.2 * dt);
+      if (Math.abs(next - before) >= 0.5) {
+        scroller.scrollLeft = next;
+        dragMove({ clientX: d.lastX, clientY: d.lastY, altKey: false });
+      }
+    }
+    panRaf = requestAnimationFrame(pan);
+  };
+  panRaf = requestAnimationFrame(pan);
 }
 
 let marqueeEl = null;
@@ -1510,7 +1538,10 @@ function dragMove(ev) {
   const d = state.dragging;
   if (!d) return;
   if (!d.snapped) { snapshot(); d.snapped = true; }   // 第一次真位移才记撤销
-  const dt = (ev.clientX - d.x0) / state.zoom;
+  if (Number.isFinite(ev.clientX)) { d.lastX = ev.clientX; d.lastY = ev.clientY; }
+  // 自动滚动会让内容整体平移，位移要算上 scrollLeft 的变化
+  const scrollDelta = $('#tlScroll').scrollLeft - (d.scroll0 ?? 0);
+  const dt = (ev.clientX - d.x0 + scrollDelta) / state.zoom;
   const { clip } = d;
 
   if (d.mode === 'move') {
@@ -1652,6 +1683,12 @@ function positionPlayhead() {
   head.style.height = `${content.offsetHeight}px`;
 }
 
+/** 拖到边缘时两边的渐隐提示 */
+function setEdgeFade(left, right) {
+  document.querySelector('#tlEdgeL')?.classList.toggle('on', Boolean(left));
+  document.querySelector('#tlEdgeR')?.classList.toggle('on', Boolean(right));
+}
+
 function beginScrub(e) {
   state.fastPreview = true;
   e.preventDefault?.();
@@ -1684,6 +1721,7 @@ function beginScrub(e) {
     } else if (lastX >= r.right - EDGE) {
       factor = 1 - Math.max(0, (r.right - lastX) / EDGE);
     }
+    setEdgeFade(factor < -0.05, factor > 0.05);
     if (factor !== 0 && dt > 0) {
       const before = scroller.scrollLeft;
       const px = factor * state.zoom * SEC_PER_SEC * dt;
@@ -1699,6 +1737,7 @@ function beginScrub(e) {
   move(e);
   const up = () => {
     alive = false;
+    setEdgeFade(false, false);
     if (raf) cancelAnimationFrame(raf);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
@@ -2897,6 +2936,8 @@ function renderTransport() {
     snapBtn.textContent = state.snap ? `吸附 ${state.snapGrid ? state.snapGrid + 's' : ''}` : '吸附关';
   }
   $('#tlTime').textContent = fmt(state.time);
+  const posTag = $('#tlPos');
+  if (posTag) posTag.textContent = `${state.time.toFixed(1)} / ${(state.project?.duration ?? 0).toFixed(1)}s`;
   const rateTag = $('#tlRate');
   if (rateTag) {
     rateTag.hidden = playRate === 1;
@@ -5908,6 +5949,8 @@ function boot() {
       togglePlay();
     });
   }
+  $('#tlTime')?.addEventListener('dblclick', () => setTime(0));
+  $('#tlDur')?.addEventListener('dblclick', () => setTime(state.project?.duration ?? 0));
   $('#tlDelete').addEventListener('click', () => deleteSelected(false));
   $('#tlRipple').addEventListener('click', () => deleteSelected(true));
   $('#tlSplit').addEventListener('click', splitAtPlayhead);
@@ -6063,6 +6106,8 @@ function boot() {
     if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelection(); return; }
     if (ctrl && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
     if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
+    if (e.code === 'Home') { e.preventDefault(); setTime(0); return; }
+    if (e.code === 'End') { e.preventDefault(); setTime(state.project?.duration ?? 0); return; }
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(e.shiftKey); }
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();

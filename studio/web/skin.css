@@ -918,3 +918,15 @@ button.tl-play:active { transform: scale(.96); }
 /* 时间码别被挤到换行（加了慢放标记以后更容易挤） */
 .tl-transport #tlTime,
 .tl-transport #tlDur { white-space: nowrap; flex: none; }
+
+/* 拖到边缘时两侧渐隐提示 */
+.tl-edge-fade {
+  position: absolute; top: 0; bottom: 0; width: 64px;
+  pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 5;
+}
+.tl-edge-fade.left { left: 0; background: linear-gradient(to right, rgba(124,108,255,.26), transparent); }
+.tl-edge-fade.right { right: 0; background: linear-gradient(to left, rgba(124,108,255,.26), transparent); }
+.tl-edge-fade.on { opacity: 1; }
+
+/* 工具条上的位置读数别换行 */
+#tlPos { white-space: nowrap; flex: none; }
