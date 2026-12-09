@@ -1178,3 +1178,18 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
 /* 已出片标记的「打开」按钮 */
 .mk-row .mk-open { color: #8ef0bd; border-color: rgba(62, 207, 142, .4); background: rgba(62, 207, 142, .12); }
 .mk-row .mk-open:hover { background: rgba(62, 207, 142, .24); border-color: rgba(62, 207, 142, .7); color: #b6ffd9; }
+
+/* 帮助面板搜索框 */
+.help-search {
+  flex: 1;
+  max-width: 320px;
+  margin: 0 12px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid #2a2a3c;
+  background: #17171f;
+  color: #dcdce8;
+  font-size: 12.5px;
+}
+.help-search:focus { outline: none; border-color: rgba(124, 108, 255, .6); }

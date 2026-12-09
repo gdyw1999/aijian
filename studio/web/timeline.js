@@ -1116,8 +1116,8 @@ async function openSubsReplace() {
     message: `共 ${texts.length} 条字幕`,
     okText: '替换',
     fields: [
-      { name: 'find', label: '查找', placeholder: '要查找的文字' },
-      { name: 'with', label: '替换为', placeholder: '留空则删除匹配的文字' },
+      { name: 'find', label: '查找', placeholder: '要查找的文字', value: localStorage.getItem('aijian.subsFind') ?? '' },
+      { name: 'with', label: '替换为', placeholder: '留空则删除匹配的文字', value: localStorage.getItem('aijian.subsWith') ?? '' },
       { name: 'regex', label: '按正则匹配（r.Replace 语法）', type: 'checkbox', value: false },
       {
         name: 'scope',
@@ -1135,6 +1135,8 @@ async function openSubsReplace() {
   const find = String(r.find ?? '');
   if (!find) { flash('查找内容不能为空'); return; }
   const withText = String(r.with ?? '');
+  localStorage.setItem('aijian.subsFind', find);
+  localStorage.setItem('aijian.subsWith', withText);
   const useRegex = Boolean(r.regex);
   const pool = r.scope === 'sel' && sel && sel.clip.kind === 'text' ? [sel.clip] : texts;
   let regex = null;
@@ -3518,7 +3520,9 @@ async function drawMiniAudio(bar, p, dur) {
     const x0 = (c.start / dur) * w;
     const x1 = ((c.start + c.duration) / dur) * w;
     const bw = Math.max(1, (x1 - x0) / peaks.length);
-    ctx.fillStyle = 'rgba(62, 207, 142, .5)';
+    const silent = c.muted || (c.volume ?? 1) <= 0.001;
+    const quiet = !silent && (c.volume ?? 1) < 0.35;
+    ctx.fillStyle = silent ? 'rgba(140, 140, 152, .38)' : quiet ? 'rgba(255, 150, 120, .45)' : 'rgba(62, 207, 142, .5)';
     peaks.forEach((v, i) => {
       const bh = Math.max(1, Math.abs(v) * (h - 1));
       ctx.fillRect(Math.round(x0 + i * bw), h - bh, Math.max(1, Math.floor(bw)), bh);
@@ -3632,11 +3636,12 @@ function renderMarkerList() {
       open.type = 'button';
       open.className = 'mk-del mk-open';
       open.textContent = '↗';
-      open.title = '打开最近一次成片所在的文件夹';
+      open.title = m.jobId ? '在文件夹里定位这次成片' : '打开导出文件夹';
       open.addEventListener('click', (e) => {
         e.stopPropagation();
-        api('/api/export/reveal', { folder: true })
-          .then(() => flash('已打开导出文件夹'))
+        const body = m.jobId ? { id: m.jobId } : { folder: true };
+        api('/api/export/reveal', body)
+          .then(() => flash(m.jobId ? '已在文件夹里定位成片' : '已打开导出文件夹'))
           .catch((err) => flash('打开失败：' + err.message));
       });
       rowEl.append(open);
@@ -6280,7 +6285,7 @@ async function initCodecSelect() {
 
 /** 导出前先确认画面设置：画幅 / 填充 / 字幕样式 */
 /** 导出成功后，在片尾留一个「已出片」标记（同名只保留最新一条） */
-function markExported() {
+function markExported(jobId) {
   const p = state.project;
   if (!p) return;
   const d = new Date();
@@ -6290,6 +6295,7 @@ function markExported() {
     id: uid('m'),
     t: Math.round(Math.max(0, (p.duration ?? 0) - 0.06) * 100) / 100,
     label: `已出片 ${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    jobId: jobId ?? undefined,
   });
   p.markers.sort((a, b) => a.t - b.t);
   renderRuler();
@@ -6438,7 +6444,7 @@ async function exportVideo() {
               .catch((e) => flash('打开文件夹失败：' + e.message));
           }
           if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { id: jobId }).catch(() => {});
-          markExported();
+          markExported(jobId);
         }
         break;
       }
@@ -6668,6 +6674,22 @@ function boot() {
     help: () => {},
     replace: () => { $('#helpDialog')?.close(); openSubsReplace(); },
   };
+  // 帮助面板搜索过滤
+  const helpSearch = document.querySelector('#helpSearch');
+  if (helpSearch) {
+    helpSearch.addEventListener('input', () => {
+      const q = helpSearch.value.trim().toLowerCase();
+      for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
+        let shown = 0;
+        for (const row of sec.querySelectorAll('div')) {
+          const hit = !q || row.textContent.toLowerCase().includes(q);
+          row.hidden = !hit;
+          if (hit) shown += 1;
+        }
+        sec.hidden = shown === 0;
+      }
+    });
+  }
   document.querySelectorAll('#helpDialog [data-act]').forEach((el) => {
     el.addEventListener('click', () => {
       const fn = helpActs[el.dataset.act];
