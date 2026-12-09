@@ -972,6 +972,7 @@ function openClipMenu(e, track, clip) {
     if (!canSplit) { flash('先把播放头挪到这段里'); return; }
     splitClipAt(track, clip, t);
   });
+  if (clip.kind === 'audio') item(auditionEl ? '停止试听' : '试听这一段（5 秒）', () => auditionClip(clip));
   item('复制　Ctrl+C', () => copySelection());
   item('粘贴到播放头　Ctrl+V', () => pasteClipboard());
   item('复制一份　Ctrl+D', () => duplicateSelection());
@@ -1014,12 +1015,124 @@ async function drawWaveform(el, clip) {
   canvas.width = buckets;
   canvas.height = 40;
   const c = canvas.getContext('2d');
-  c.fillStyle = 'rgba(140,220,180,.5)';
-  peaks.forEach((p, i) => {
-    const h = Math.max(1, p * 36);
-    c.fillRect(i, 20 - h / 2, 1, h);
-  });
+
+  const paint = () => {
+    c.clearRect(0, 0, buckets, 40);
+    c.fillStyle = 'rgba(140,220,180,.5)';
+    peaks.forEach((p, i) => {
+      const h = Math.max(1, p * 36);
+      c.fillRect(i, 20 - h / 2, 1, h);
+    });
+    paintEnvelope(c, clip, buckets, 40);
+  };
+  paint();
+  canvas.__paint = paint;
   el.prepend(canvas);
+}
+
+// ── 音量包络：直接画在波形上，拖点改音量/时间 ──────────
+function envelopePointsOf(clip) {
+  const dur = Math.max(0.1, clip.duration);
+  const keys = (Array.isArray(clip.volumeKeys) ? clip.volumeKeys : [])
+    .slice()
+    .sort((a, b) => a.t - b.t)
+    .map((k) => ({ t: clamp(k.t, 0, dur), v: clamp(k.v ?? 1, 0, 2) }));
+  return { dur, keys };
+}
+
+function paintEnvelope(c, clip, W, H) {
+  const { dur, keys } = envelopePointsOf(clip);
+  const selected = state.selected?.clipId === clip.id;
+  if (!keys.length && !(selected && clip.kind === 'audio')) return;
+  const base = clamp(clip.volume ?? 1, 0, 2);
+  const yOf = (v) => H * (1 - clamp(v, 0, 2) / 2);
+  const xOf = (t) => (clamp(t, 0, dur) / dur) * W;
+  const pts = keys.length
+    ? [{ t: 0, v: keys[0].v }, ...keys, { t: dur, v: keys[keys.length - 1].v }]
+    : [{ t: 0, v: base }, { t: dur, v: base }];
+  c.save();
+  c.strokeStyle = 'rgba(108,92,255,.9)';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  pts.forEach((p, i) => {
+    const x = xOf(p.t);
+    const y = yOf(p.v);
+    if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+  });
+  c.stroke();
+  for (const k of keys) {
+    c.beginPath();
+    c.arc(xOf(k.t), yOf(k.v), 2.4, 0, Math.PI * 2);
+    c.fillStyle = '#0d0d13';
+    c.fill();
+    c.strokeStyle = 'rgba(160,148,255,.98)';
+    c.lineWidth = 1.4;
+    c.stroke();
+  }
+  c.restore();
+}
+
+/** 点到音量点没有：返回命中的 key（阈值按显示像素算，12px） */
+function envelopeHit(el, clip, ev) {
+  const cv = el.querySelector(".tl-wave");
+  if (!cv || !Array.isArray(clip.volumeKeys) || !clip.volumeKeys.length) return null;
+  const r = cv.getBoundingClientRect();
+  if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return null;
+  const dur = Math.max(0.1, clip.duration);
+  const px = ev.clientX - r.left;
+  const py = ev.clientY - r.top;
+  let best = null;
+  let bestD = 12;
+  for (const k of clip.volumeKeys) {
+    const kx = (clamp(k.t, 0, dur) / dur) * r.width;
+    const ky = (1 - clamp(k.v ?? 1, 0, 2) / 2) * r.height;
+    const d = Math.hypot(kx - px, ky - py);
+    if (d < bestD) { bestD = d; best = k; }
+  }
+  return best ? { key: best, canvas: cv } : null;
+}
+
+/** 拖音量点：上下改音量、左右改时间，松手才落盘 */
+function beginEnvelopeDrag(clip, key, cv) {
+  snapshot();
+  let moved = false;
+  const move = (e2) => {
+    const r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const fx = clamp((e2.clientX - r.left) / r.width, 0, 1);
+    const fy = clamp((e2.clientY - r.top) / r.height, 0, 1);
+    key.t = Math.round(fx * Math.max(0.1, clip.duration) * 100) / 100;
+    key.v = Math.round((1 - fy) * 2 * 100) / 100;
+    moved = true;
+    if (Array.isArray(clip.volumeKeys)) clip.volumeKeys.sort((a, b) => a.t - b.t);
+    cv.__paint?.();
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    if (!moved) { state.undo.pop(); return; }
+    renderAll();
+    save();
+    flash(`音量点 → ${key.t.toFixed(2)}s ×${key.v.toFixed(2)}`);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+
+/** 在波形画布上按位置加一个音量点（双击走这里：双击在片段上，capture 会吃掉画布的事件） */
+function addVolumeKeyAt(canvas, clip, ev) {
+  const r = canvas.getBoundingClientRect();
+  const fx = clamp((ev.clientX - r.left) / Math.max(1, r.width), 0, 1);
+  const fy = clamp((ev.clientY - r.top) / Math.max(1, r.height), 0, 1);
+  const t = Math.round(fx * Math.max(0.1, clip.duration) * 100) / 100;
+  const v = Math.round((1 - fy) * 2 * 100) / 100;
+  snapshot();
+  const keys = clip.volumeKeys ?? (clip.volumeKeys = []);
+  keys.push({ t, v });
+  keys.sort((a, b) => a.t - b.t);
+  renderAll();
+  save();
+  flash(`加了音量点 ${t.toFixed(2)}s ×${v.toFixed(2)}`);
 }
 
 /** 片段缩略帧：一条胶片带。服务端用 tile 一次出整条，每个片段只发一个请求 */
@@ -1113,16 +1226,49 @@ function buildClipEl(track, clip) {
       splitClipAt(track, clip, clip.start + ((e.clientX - rect.left) / state.zoom));
       return;
     }
+    // 音频片段：先看是不是点在音量点把手上（画布本身 pointer-events:none，这里代它判断）
+    if (clip.kind === 'audio') {
+      const hitEnv = envelopeHit(el, clip, e);
+      if (hitEnv) {
+        e.preventDefault();
+        e.stopPropagation();
+        beginEnvelopeDrag(clip, hitEnv.key, hitEnv.canvas);
+        return;
+      }
+    }
     beginClipDrag(e, track, clip, el);
   });
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (clip.kind === 'audio') {
+      const hitEnv = envelopeHit(el, clip, e);
+      if (hitEnv) {
+        snapshot();
+        clip.volumeKeys = (clip.volumeKeys ?? []).filter((k) => k !== hitEnv.key);
+        if (!clip.volumeKeys.length) delete clip.volumeKeys;
+        renderAll();
+        save();
+        flash('删了一个音量点');
+        return;
+      }
+    }
     openClipMenu(e, track, clip);
   });
   el.addEventListener('dblclick', (e) => {
     e.preventDefault();
     e.stopPropagation();
+    // 音频片段：双击波形区=加音量点，双击其它地方才是改名
+    if (clip.kind === 'audio') {
+      const cv = el.querySelector('.tl-wave');
+      if (cv) {
+        const r = cv.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          addVolumeKeyAt(cv, clip, e);
+          return;
+        }
+      }
+    }
     renameClip(clip, el);
   });
   return el;
@@ -2679,6 +2825,7 @@ function loop(ts) {
 function togglePlay() {
   state.playing = !state.playing;
   lastTick = 0;
+  if (state.playing) stopAudition();   // 整条时间线开播时，别和单段试听叠在一起
   if (state.playing) rafId = requestAnimationFrame(loop);
   else if (rafId) cancelAnimationFrame(rafId);
   renderTransport();
@@ -5463,6 +5610,39 @@ function stopPreviewAudio() {
     try { el.pause(); el.removeAttribute('src'); } catch { /* 忽略 */ }
   }
   previewAudio.clear();
+}
+
+// ── 试听单个片段（不进入整条时间线的播放）──────────────
+let auditionEl = null;
+let auditionTimer = null;
+
+function stopAudition() {
+  if (auditionTimer) clearTimeout(auditionTimer);
+  auditionTimer = null;
+  if (auditionEl) {
+    try { auditionEl.pause(); } catch { /* 忽略 */ }
+    auditionEl = null;
+  }
+}
+
+/** 从播放头（不在片段里就从片头）试听这一段，默认 5 秒；再点一次停止 */
+function auditionClip(clip, seconds = 5) {
+  if (!clip?.src) { flash('这段没有声音文件'); return; }
+  if (auditionEl) { stopAudition(); flash('试听已停止'); return; }
+  const t = state.time;
+  const inside = t >= clip.start && t <= clip.start + clip.duration;
+  const rel = inside ? t - clip.start : 0;
+  const offset = Math.max(0, (clip.in ?? 0) + rel * (clip.speed ?? 1));
+  const dur = Math.min(seconds, Math.max(0.2, clip.duration - rel));
+  stopPreviewAudio();
+  auditionEl = new Audio(audioUrlOf(clip.src));
+  auditionEl.volume = clamp(clip.volume ?? 1, 0, 1);
+  auditionEl.addEventListener('loadedmetadata', () => {
+    try { auditionEl.currentTime = offset; } catch { /* 忽略 */ }
+  }, { once: true });
+  auditionEl.play().catch(() => flash('试听失败：本地音频没加载出来'));
+  auditionTimer = setTimeout(stopAudition, dur * 1000);
+  flash(`试听「${clip.label ?? '片段'}」${dur.toFixed(1)}s · 再点一次停`);
 }
 
 function previewVolumeOf(track, clip) {
