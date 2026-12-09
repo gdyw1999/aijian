@@ -310,9 +310,27 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 }
 .tl-transport .spacer { flex: 1; }
 .tl-play {
-  width: 32px; height: 32px; border-radius: 50%;
+  width: 34px; height: 34px; border-radius: 50%;
   border: 1px solid var(--border); background: var(--panel-2); cursor: pointer;
+  display: grid; place-items: center; padding: 0;
+  transition: transform .12s, filter .12s;
 }
+.tl-play:hover { filter: brightness(1.08); }
+.tl-play:active { transform: scale(.96); }
+/* 播放/暂停用形状画，不用 Emoji 文字（文字三角看着像贴图） */
+.tl-play-tri {
+  width: 0; height: 0; margin-left: 3px;
+  border-left: 12px solid #fff;
+  border-top: 7.5px solid transparent;
+  border-bottom: 7.5px solid transparent;
+}
+.tl-play-pause {
+  display: none; width: 12px; height: 15px;
+  border-left: 4px solid #fff; border-right: 4px solid #fff;
+  box-sizing: content-box;
+}
+.tl-play.playing .tl-play-tri { display: none; }
+.tl-play.playing .tl-play-pause { display: block; }
 .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; }
 
 .tl-timeline { position: relative; height: 300px; overflow: hidden; background: #0c0c10; }

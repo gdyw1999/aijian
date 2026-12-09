@@ -471,6 +471,14 @@ export function loadProject(id) {
   return normalizeProject(JSON.parse(readFileSync(file, 'utf8')));
 }
 
+/** 数一下这个工程已经出过几版（导出文件名以工程 id 开头） */
+function countExports(projectId) {
+  if (!projectId || !existsSync(P.EXPORT_ROOT)) return 0;
+  try {
+    return readdirSync(P.EXPORT_ROOT).filter((f) => f.startsWith(`${projectId}-`) && f.endsWith('.mp4')).length;
+  } catch { return 0; }
+}
+
 export function listProjects() {
   if (!existsSync(PROJECT_ROOT)) return [];
   return readdirSync(PROJECT_ROOT)
@@ -487,6 +495,7 @@ export function listProjects() {
           clips: (j.tracks ?? []).reduce((n, t) => n + (t.clips?.length ?? 0), 0),
           mtime: st.mtimeMs,
           lastExportAt: j.lastExportAt ?? null,
+          exports: countExports(String(j.id ?? f.replace('.json', ''))),
         };
       } catch {
         return null;

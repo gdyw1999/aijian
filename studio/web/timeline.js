@@ -219,7 +219,7 @@ async function refreshProjects() {
       const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
       row.innerHTML = `
         <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
-        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${p.lastExportAt ? `<i class="tl-project-out" title="最近出片：${new Date(p.lastExportAt).toLocaleString()}">已出片</i>` : ''}</div>`;
+        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${p.lastExportAt ? `<i class="tl-project-out" title="最近出片：${new Date(p.lastExportAt).toLocaleString()}">已出片${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</i>` : ''}</div>`;
       const thumb = row.querySelector('.tl-project-thumb');
       thumb?.addEventListener('error', () => {
         const ph = document.createElement('i');
@@ -2856,7 +2856,7 @@ function renderTransport() {
   }
   $('#tlTime').textContent = fmt(state.time);
   $('#tlDur').textContent = `/ ${fmt(state.project?.duration ?? 0)}`;
-  $('#tlPlay').textContent = state.playing ? '⏸' : '▶';
+  $('#tlPlay').classList.toggle('playing', state.playing);
   $('#tlZoomLabel').textContent = `${Math.round(state.zoom)} px/s`;
   $('#tlBlade').classList.toggle('on', state.blade);
   $('#tlUndo').disabled = !state.undo.length;
@@ -3202,6 +3202,7 @@ function buildKeyCurve(clip) {
     const hit = nearKey(p.x, p.y);
     if (!hit) {
       if (ev.shiftKey) {
+        const remove = ev.altKey;   // Alt+Shift 拖框 = 反选（从选区里去掉）
         const x0 = p.x;
         const y0 = p.y;
         boxRect = { x: x0, y: y0, w: 0, h: 0 };
@@ -3215,14 +3216,17 @@ function buildKeyCurve(clip) {
           window.removeEventListener('pointerup', up);
           const r = boxRect;
           boxRect = null;
-          picked.clear();
+          if (!remove) picked.clear();
           if (r && (r.w > 4 || r.h > 4)) {
             for (const k of keysRead()) {
               const kx = xOf(k.t);
               const ky = yOf(keyCurveValue(k, keyChannel));
-              if (kx >= r.x && kx <= r.x + r.w && ky >= r.y && ky <= r.y + r.h) picked.add(k);
+              if (kx < r.x || kx > r.x + r.w || ky < r.y || ky > r.y + r.h) continue;
+              if (remove) picked.delete(k); else picked.add(k);
             }
-            flash(picked.size ? `框选中 ${picked.size} 个点，点「删除选中」删掉` : '框里没有点');
+            flash(picked.size
+              ? `${remove ? '反选后' : '框选中'} ${picked.size} 个点，点「删除选中」删掉`
+              : '没有选中的点');
           }
           updateDelBtn();
           paint();
