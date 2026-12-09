@@ -2,7 +2,7 @@ import * as P from './paths.mjs';
 // 出片：把工程交给 ffmpeg 合成 mp4。
 // 思路：每个片段 → trim/变速/缩放 → 叠到黑底上（用 enable 窗口控制出现时间），字幕用 drawtext，音频用 amix。
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateMask, generateTrackedMask } from './mask.mjs';
 import { pickEncoderArgs } from './codec.mjs';
@@ -13,6 +13,17 @@ export const FFPROBE = P.FFPROBE;
 const FONT = 'C\\:/Windows/Fonts/msyh.ttc';
 
 export const EXPORT_ROOT = P.EXPORT_ROOT;
+
+// 正在跑的导出：jobId → { kill }，用来中途取消
+export const runningExports = new Map();
+
+/** 取消一个正在跑的导出；返回有没有这个作业 */
+export function cancelExportRun(jobId) {
+  const handle = runningExports.get(jobId);
+  if (!handle) return false;
+  handle.kill();
+  return true;
+}
 
 const f = (n) => Number(n.toFixed(3));
 
@@ -817,6 +828,10 @@ export async function runExport(projectInput, outputPath, onProgress, opts = {})
     const child = spawn(FFMPEG, args, { windowsHide: true });
     let stderr = '';
     let out = '';
+    let cancelled = false;
+    const handle = { kill: () => { cancelled = true; try { child.kill(); } catch { /* 忽略 */ } } };
+    if (opts?.jobId) runningExports.set(opts.jobId, handle);
+    const cleanup = () => { if (opts?.jobId) runningExports.delete(opts.jobId); };
     child.stdout.on('data', (d) => {
       out += d.toString();
       const m = /out_time_ms=(\d+)/g;
@@ -829,9 +844,13 @@ export async function runExport(projectInput, outputPath, onProgress, opts = {})
       }
     });
     child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-4000); });
-    child.on('error', (e) => resolve({ ok: false, error: e.message }));
+    child.on('error', (e) => { cleanup(); resolve({ ok: false, error: e.message }); });
     child.on('close', (code) => {
-      if (code === 0 && existsSync(outputPath)) {
+      cleanup();
+      if (cancelled) {
+        try { if (existsSync(outputPath)) rmSync(outputPath); } catch { /* 半截文件删不掉就算了 */ }
+        resolve({ ok: false, cancelled: true, error: '已取消' });
+      } else if (code === 0 && existsSync(outputPath)) {
         resolve({ ok: true, output: outputPath });
       } else {
         resolve({ ok: false, error: stderr.slice(-1200) || `ffmpeg 退出码 ${code}` });

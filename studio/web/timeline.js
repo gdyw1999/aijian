@@ -5356,23 +5356,38 @@ async function exportVideo() {
   const fill = $('#tlExportFill');
   const text = $('#tlExportText');
   const link = $('#tlExportLink');
+  const cancelBtn = $('#tlExportCancel');
   bar.hidden = false;
   link.hidden = true;
   fill.style.width = '0%';
   text.textContent = '导出中…';
+  let jobId = null;
+  if (cancelBtn) {
+    cancelBtn.hidden = false;
+    cancelBtn.disabled = false;
+    cancelBtn.onclick = async () => {
+      if (!jobId) return;
+      cancelBtn.disabled = true;
+      text.textContent = '正在取消…';
+      try { await api('/api/export/cancel', { id: jobId }); } catch { /* 作业可能已经结束 */ }
+    };
+  }
 
   try {
     const codec = $('#tlCodec')?.value === 'auto' ? 'auto' : 'cpu';
-    const { jobId } = await api('/api/export/start', { project: state.project, codec });
+    const started = await api('/api/export/start', { project: state.project, codec });
+    jobId = started.jobId;
     for (;;) {
       await new Promise((r) => setTimeout(r, 700));
       const j = await api(`/api/export/job?id=${jobId}`);
       fill.style.width = `${Math.round((j.progress ?? 0) * 100)}%`;
       text.textContent = j.status === 'done'
         ? '导出完成'
-        : j.status === 'failed'
-          ? `导出失败：${String(j.error ?? '').slice(0, 160)}`
-          : `导出中… ${Math.round((j.progress ?? 0) * 100)}%`;
+        : j.status === 'cancelled'
+          ? '已取消'
+          : j.status === 'failed'
+            ? `导出失败：${String(j.error ?? '').slice(0, 160)}`
+            : `导出中… ${Math.round((j.progress ?? 0) * 100)}%`;
       if (j.status !== 'running') {
         if (j.status === 'done' && j.file) {
           link.href = j.file;
@@ -5385,6 +5400,7 @@ async function exportVideo() {
     text.textContent = `导出失败：${e.message}`;
   } finally {
     state.exporting = false;
+    if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
   }
 }
 

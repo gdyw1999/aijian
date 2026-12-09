@@ -33,6 +33,7 @@ import { checkLut, listLuts, parseCube } from './lib/lut.mjs';
 import { renderFrame } from './lib/preview.mjs';
 import { getBatch, startBatchExport } from './lib/batch.mjs';
 import { projectThumb } from './lib/project-thumb.mjs';
+import { cancelExportRun } from './lib/export.mjs';
 import { detectEncoders } from './lib/codec.mjs';
 import { listJobs, markInterrupted, readJob, saveJob } from './lib/jobs.mjs';
 import { applyPreset, deletePreset, getPreset, listPresets, presetFromProject, savePreset } from './lib/preset.mjs';
@@ -570,25 +571,39 @@ const server = createServer(async (req, res) => {
       };
       const fail = (e) => { job.status = 'failed'; job.error = e.message; saveJob('export', job); };
       const finish = (r) => {
-        job.status = r.ok ? 'done' : 'failed';
+        job.status = r.ok ? 'done' : (r.cancelled ? 'cancelled' : 'failed');
         job.progress = r.ok ? 1 : job.progress;
         job.error = r.ok ? null : (r.error ?? '导出失败');
         job.file = r.ok ? r.output : null;
         saveJob('export', job);
       };
 
-      runExport(project, out, onProgress, { codec })
+      runExport(project, out, onProgress, { codec, jobId: job.id })
         .then((r) => {
           // 硬件编码器跑挂了就退回 CPU 再来一次
           if (r.ok || codec !== 'auto') return finish(r);
           job.fallback = true;
           job.error = `硬件编码失败，已回退 CPU：${String(r.error ?? '').slice(0, 120)}`;
           saveJob('export', job);
-          return runExport(project, out, onProgress, { codec: 'cpu' }).then(finish);
+          return runExport(project, out, onProgress, { codec: 'cpu', jobId: job.id }).then(finish);
         })
         .catch(fail);
 
       return sendJson(res, 202, { jobId: job.id });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/export/cancel') {
+      const body = await readBody(req);
+      const id = body.id ?? body.jobId;
+      if (!id) return sendJson(res, 400, { error: '缺少 id' });
+      const job = exportJobs.get(id) ?? readJob('export', id);
+      const killed = cancelExportRun(id);
+      if (job && job.status === 'running') {
+        job.status = 'cancelled';
+        job.error = '已取消';
+        saveJob('export', job);
+      }
+      return sendJson(res, 200, { ok: true, killed });
     }
 
     if (req.method === 'GET' && pathname === '/api/export/codec') {
