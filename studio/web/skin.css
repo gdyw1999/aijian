@@ -1283,3 +1283,33 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
 }
 
 .help-tools { gap: 8px; }
+
+/* 使用习惯面板 */
+.usage-dialog {
+  width: min(720px, 92vw);
+  max-height: 80vh;
+  border: 1px solid #2a2a3c;
+  border-radius: 14px;
+  background: #12121a;
+  color: #dcdce8;
+  padding: 0;
+}
+.usage-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.usage-body { padding: 14px 16px; max-height: calc(80vh - 120px); overflow: auto; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.usage-table th {
+  text-align: left; font-weight: 600; color: #9a9aae;
+  padding: 6px 8px; border-bottom: 1px solid #232332;
+}
+.usage-table td { padding: 6px 8px; border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.usage-table td:nth-child(2) { width: 70px; font-variant-numeric: tabular-nums; }
+.usage-table td:nth-child(3), .usage-table td:nth-child(4) { width: 110px; color: #b9b9c9; }
+/* 迷你条右键菜单顶部的信息行 */
+.tl-menu-info {
+  padding: 6px 10px 8px;
+  font-size: 11.5px;
+  color: #9a9aae;
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+  margin-bottom: 4px;
+  white-space: nowrap;
+}

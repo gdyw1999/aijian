@@ -414,7 +414,7 @@
       <button type="button" class="ghost small" data-close-help>关闭</button>
     </header>
     <div class="help-recent" id="helpRecent" hidden></div>
-    <div class="help-tools"><button type="button" class="ghost tiny" id="helpExportTxt">导出小抄</button><button type="button" class="ghost tiny" id="helpResetCounts">重置统计</button></div>
+    <div class="help-tools"><button type="button" class="ghost tiny" id="helpUsage">使用习惯</button><button type="button" class="ghost tiny" id="helpExportTxt">导出小抄</button><button type="button" class="ghost tiny" id="helpResetCounts">重置统计</button></div>
     <div class="help-recent" id="helpFrequent" hidden></div>
     <div class="help-grid">
       <div class="help-sec">
@@ -466,6 +466,16 @@
       <span class="sr-spacer"></span>
       <button type="button" class="ghost" data-close-sr>取消</button>
       <button type="button" class="primary" id="srApply">替换</button>
+    </footer>
+  </dialog>
+
+  <dialog id="usageDialog" class="usage-dialog">
+    <header class="sr-head"><h3>使用习惯</h3><button type="button" class="ghost small" data-close-usage>关闭</button></header>
+    <div class="usage-body" id="usageBody"></div>
+    <footer class="sr-foot">
+      <span class="sr-spacer"></span>
+      <button type="button" class="ghost small" id="usageReset">清空统计</button>
+      <button type="button" class="primary" data-close-usage>知道了</button>
     </footer>
   </dialog>
 

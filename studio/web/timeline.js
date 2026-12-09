@@ -247,6 +247,20 @@ async function refreshProjects() {
             flash('工程路径已复制');
           } catch (err) { flash('复制失败：' + err.message); }
         });
+        item('复制工程名', async () => {
+          try {
+            await navigator.clipboard.writeText(p.name ?? p.id);
+            flash('工程名已复制');
+          } catch (err) { flash('复制失败：' + err.message); }
+        });
+        item(state.project?.id === p.id ? '（已经在时间线上）' : '在时间线打开', async () => {
+          if (state.project?.id === p.id) return;
+          try {
+            const { project } = await api(`/api/projects/load?id=${encodeURIComponent(p.id)}`);
+            setProject(project);
+            refreshProjects();
+          } catch (err) { flash('打开失败：' + err.message); }
+        });
         item('在文件夹里显示', async () => {
           try { await api('/api/projects/locate', { id: p.id, reveal: true }); flash('已在文件夹里定位'); }
           catch (err) { flash('打开失败：' + err.message); }
@@ -1142,6 +1156,68 @@ function openTimelineMenu(e, atTime) {
 }
 
 let lastReplaceBackup = null;   // [{ clip, text }] 上一次替换前的字幕文本
+
+/** 使用习惯：次数 / 平均间隔 / 上次使用 */
+function openUsageDialog() {
+  const dlg = document.querySelector('#usageDialog');
+  const body = document.querySelector('#usageBody');
+  if (!dlg || !body) return;
+  const readJson = (key) => {
+    try { return JSON.parse(localStorage.getItem(key) ?? '{}'); } catch { return {}; }
+  };
+  const counts = readJson('aijian.actCounts');
+  const times = readJson('aijian.actTimes');
+  const last = readJson('aijian.actLast');
+  const fmtAgo = (ts) => {
+    if (!ts) return '—';
+    const min = Math.floor(Math.max(0, Date.now() - ts) / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return `${min} 分钟前`;
+    const h = Math.floor(min / 60);
+    if (h < 24) return `${h} 小时前`;
+    return `${Math.floor(h / 24)} 天前`;
+  };
+  const fmtAvg = (arr) => {
+    if (!arr || arr.length < 2) return '—';
+    const gaps = [];
+    for (let i = 1; i < arr.length; i += 1) gaps.push(arr[i] - arr[i - 1]);
+    const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    const min = Math.round(avg / 60000);
+    if (min < 1) return '不到 1 分钟';
+    if (min < 60) return `${min} 分钟`;
+    return `${Math.round(min / 60)} 小时`;
+  };
+  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  body.innerHTML = '';
+  if (!rows.length) {
+    body.innerHTML = '<p class="hint">还没有使用记录。在快捷键面板里点几条就会开始统计。</p>';
+  } else {
+    const table = document.createElement('table');
+    table.className = 'usage-table';
+    table.innerHTML = '<thead><tr><th>功能</th><th>次数</th><th>平均间隔</th><th>上次使用</th></tr></thead>';
+    const tbody = document.createElement('tbody');
+    for (const [text, num] of rows) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${text}</td><td>${num}</td><td>${fmtAvg(times[text])}</td><td>${fmtAgo(last[text])}</td>`;
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    body.append(table);
+  }
+  const resetBtn = document.querySelector('#usageReset');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      localStorage.removeItem('aijian.actCounts');
+      localStorage.removeItem('aijian.actTimes');
+      localStorage.removeItem('aijian.actLast');
+      localStorage.removeItem('aijian.recentActs');
+      openUsageDialog();
+      flash('使用统计已清空');
+    };
+  }
+  dlg.querySelectorAll('[data-close-usage]').forEach((b) => { b.onclick = () => dlg.close(); });
+  dlg.showModal();
+}
 
 /** 字幕批量查找替换（自带实时命中预览） */
 function openSubsReplace() {
@@ -6910,10 +6986,26 @@ function boot() {
     resetBtn.textContent = num ? `重置统计 · ${num}` : '重置统计';
   };
   syncResetLabel();
+  const usageBtn = document.querySelector('#helpUsage');
+  if (usageBtn) {
+    usageBtn.addEventListener('click', () => openUsageDialog());
+  }
   const exportBtn = document.querySelector('#helpExportTxt');
   if (exportBtn) {
     exportBtn.addEventListener('click', () => {
       const lines = ['ai剪 快捷键小抄', ''];
+      const freqChips = [...document.querySelectorAll('#helpFrequent .help-freq-chip')];
+      if (freqChips.length) {
+        lines.push('【最常用】');
+        for (const c of freqChips) lines.push(`  ${c.textContent.trim()}`);
+        lines.push('');
+      }
+      const recentChips = [...document.querySelectorAll('#helpRecent .help-recent-chip')];
+      if (recentChips.length) {
+        lines.push('【最近用过】');
+        for (const c of recentChips) lines.push(`  ${c.textContent.trim()}`);
+        lines.push('');
+      }
       for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
         const title = sec.querySelector('b')?.textContent ?? '';
         lines.push(`【${title}】`);
@@ -7198,6 +7290,13 @@ function boot() {
         save();
         flash(right ? `已切在 ${t.toFixed(2)}s` : '播放头不在这条音频的中间，切不了');
       });
+    }
+    if (hit) {
+      const info = document.createElement('div');
+      info.className = 'tl-menu-info';
+      const vol = Math.round((hit.volume ?? 1) * 100);
+      info.textContent = `${hit.label ?? '音频'} · 音量 ${vol}%${hit.muted ? ' · 已静音' : ''}${hit.duck ? ' · 自动压低开' : ''}`;
+      menu.prepend(info);
     }
     item(`全部关闭自动压低（${ducked.length} 段）`, () => {
       if (!ducked.length) { flash('现在没有自动压低的片段'); return; }
