@@ -1323,3 +1323,19 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   border-radius: 8px;
   padding: 8px 10px;
 }
+
+/* 使用习惯：分类可点筛选 + 本周对比 */
+.usage-cat {
+  height: 22px !important;
+  margin: 0 6px 0 0 !important;
+  padding: 0 8px !important;
+  font-size: 11.5px;
+  border-radius: 999px !important;
+  border: 1px solid rgba(124, 108, 255, .3) !important;
+  background: rgba(124, 108, 255, .1) !important;
+  color: #cfc6ff !important;
+  cursor: pointer;
+}
+.usage-cat:hover { background: rgba(124, 108, 255, .22) !important; }
+.usage-cat.on { background: rgba(124, 108, 255, .42) !important; border-color: rgba(124, 108, 255, .8) !important; color: #fff !important; }
+.usage-week { margin: 0 0 10px; font-size: 12px; color: #9a9aae; }

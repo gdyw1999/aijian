@@ -1206,34 +1206,73 @@ function openUsageDialog() {
     return '剪辑';
   };
   const total = rows.reduce((sum, [, num]) => sum + num, 0);
-  if (total) {
-    const byCat = {};
-    for (const [text, num] of rows) {
-      const cat = categoryOf(text);
-      byCat[cat] = (byCat[cat] ?? 0) + num;
-    }
-    const summary = document.createElement('p');
-    summary.className = 'usage-summary';
-    summary.textContent = '时间花在哪：' + Object.entries(byCat)
-      .sort((a, b) => b[1] - a[1])
-      .map(([cat, num]) => `${cat} ${Math.round((num / total) * 100)}%`)
-      .join(' · ');
-    body.append(summary);
-  }
-  if (!rows.length) {
-    body.innerHTML = '<p class="hint">还没有使用记录。在快捷键面板里点几条就会开始统计。</p>';
-  } else {
+  let catFilter = null;
+  const renderTable = (list) => {
+    body.querySelector('.usage-table')?.remove();
+    if (!list.length) return;
     const table = document.createElement('table');
     table.className = 'usage-table';
     table.innerHTML = '<thead><tr><th>功能</th><th>次数</th><th>平均间隔</th><th>上次使用</th></tr></thead>';
     const tbody = document.createElement('tbody');
-    for (const [text, num] of rows) {
+    for (const [text, num] of list) {
       const tr = document.createElement('tr');
       tr.innerHTML = `<td>${text}</td><td>${num}</td><td>${fmtAvg(times[text])}</td><td>${fmtAgo(last[text])}</td>`;
       tbody.append(tr);
     }
     table.append(tbody);
     body.append(table);
+  };
+  if (total) {
+    const byCat = {};
+    for (const [text, num] of rows) {
+      const cat = categoryOf(text);
+      byCat[cat] = (byCat[cat] ?? 0) + num;
+    }
+    const summary = document.createElement('div');
+    summary.className = 'usage-summary';
+    const label = document.createElement('span');
+    label.textContent = '时间花在哪：';
+    summary.append(label);
+    const chips = [];
+    for (const [cat, num] of Object.entries(byCat).sort((a, b) => b[1] - a[1])) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'usage-cat';
+      chip.textContent = `${cat} ${Math.round((num / total) * 100)}%`;
+      chip.dataset.cat = cat;
+      chip.addEventListener('click', () => {
+        catFilter = catFilter === cat ? null : cat;
+        for (const c of chips) c.classList.toggle('on', c.dataset.cat === catFilter);
+        applyFilter();
+      });
+      chips.push(chip);
+      summary.append(chip);
+    }
+    body.append(summary);
+    // 本周 vs 上周
+    const weekLine = document.createElement('p');
+    weekLine.className = 'usage-week';
+    const now = Date.now();
+    const week = 7 * 86400000;
+    let thisWeek = 0;
+    let lastWeek = 0;
+    for (const arr of Object.values(times)) {
+      for (const t of arr ?? []) {
+        if (t >= now - week) thisWeek += 1;
+        else if (t >= now - 2 * week) lastWeek += 1;
+      }
+    }
+    const diff = lastWeek ? Math.round(((thisWeek - lastWeek) / lastWeek) * 100) : null;
+    weekLine.textContent = `本周 ${thisWeek} 次 · 上周 ${lastWeek} 次${diff == null ? '' : `（${diff >= 0 ? '+' : ''}${diff}%）`}`;
+    body.append(weekLine);
+  }
+  const applyFilter = () => {
+    renderTable(catFilter ? rows.filter(([text]) => categoryOf(text) === catFilter) : rows);
+  };
+  if (!rows.length) {
+    body.innerHTML = '<p class="hint">还没有使用记录。在快捷键面板里点几条就会开始统计。</p>';
+  } else {
+    applyFilter();
   }
   const resetBtn = document.querySelector('#usageReset');
   if (resetBtn) {
@@ -7026,6 +7065,7 @@ function boot() {
     exportBtn.addEventListener('click', async () => {
       const hasStats = Object.keys(readCounts()).length > 0;
       let onlyCommon = false;
+      let onlyToday = false;
       if (hasStats) {
         const pick = await window.askForm?.({
           title: '导出小抄',
@@ -7039,14 +7079,29 @@ function boot() {
             options: [
               { value: 'all', label: '全部（含四栏快捷键）' },
               { value: 'common', label: '只导「最常用 / 最近用过」' },
+              { value: 'today', label: '只导「今天用过的」' },
             ],
           }],
         });
         if (!pick) return;
         onlyCommon = pick.scope === 'common';
+        onlyToday = pick.scope === 'today';
       }
       const lines = ['ai剪 快捷键小抄', ''];
-      const freqChips = [...document.querySelectorAll('#helpFrequent .help-freq-chip')];
+      if (onlyToday) {
+        const times = readTimes();
+        const start = new Date();
+        start.setHours(0, 0, 0, 0);
+        const today = Object.entries(times)
+          .map(([k, arr]) => [k, (arr ?? []).filter((t) => t >= start.getTime()).length])
+          .filter(([, num]) => num > 0)
+          .sort((a, b) => b[1] - a[1]);
+        lines.push(`【今天用过的（${today.reduce((s, [, num]) => s + num, 0)} 次）】`);
+        if (!today.length) lines.push('  （今天还没有记录）');
+        for (const [text, num] of today) lines.push(`  ${text} · ${num} 次`);
+        lines.push('');
+      }
+      const freqChips = onlyToday ? [] : [...document.querySelectorAll('#helpFrequent .help-freq-chip')];
       if (freqChips.length) {
         lines.push('【最常用】');
         for (const c of freqChips) lines.push(`  ${c.textContent.trim()}`);
@@ -7058,7 +7113,7 @@ function boot() {
         for (const c of recentChips) lines.push(`  ${c.textContent.trim()}`);
         lines.push('');
       }
-      if (!onlyCommon) {
+      if (!onlyCommon && !onlyToday) {
         for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
           const title = sec.querySelector('b')?.textContent ?? '';
           lines.push(`【${title}】`);
@@ -7336,6 +7391,19 @@ function boot() {
       });
     }
     if (hit) {
+      const bumpVol = (delta) => {
+        snapshot();
+        const next = Math.max(0, Math.min(1, Math.round(((hit.volume ?? 1) + delta) * 100) / 100));
+        hit.volume = next;
+        renderAll();
+        save();
+        flash(`${hit.label ?? '音频'} 音量 ${Math.round(next * 100)}%`);
+      };
+      const volNow = (hit.volume ?? 1);
+      const plusItem = item(`音量 +10%（现在 ${Math.round(volNow * 100)}%）`, () => bumpVol(0.1));
+      if (volNow >= 0.999) { plusItem.disabled = true; plusItem.title = '已经是 100%'; }
+      const minusItem = item(`音量 −10%（现在 ${Math.round(volNow * 100)}%）`, () => bumpVol(-0.1));
+      if (volNow <= 0.001) { minusItem.disabled = true; minusItem.title = '已经是 0%'; }
       item(hit.muted ? '取消静音这条' : '静音这条', () => {
         snapshot();
         if (hit.muted) delete hit.muted;
