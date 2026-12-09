@@ -1060,6 +1060,7 @@ function openClipMenu(e, track, clip) {
   item(clip.groupId ? '解组' : '成组（Shift 多选）', () => (clip.groupId ? ungroupSelection() : groupSelection()));
   sep();
   item(`删除${count > 1 ? ` ${count} 个片段` : '片段'}　Delete`, () => deleteSelected(false), 'danger');
+  item('删除并波纹前移　Shift+Delete', () => deleteSelected(true), 'danger');
 
   document.body.append(menu);
   const r = menu.getBoundingClientRect();
@@ -3269,8 +3270,7 @@ function splitAtPlayhead() {
   if (target) splitClipAt(target.track, target.clip, state.time);
 }
 
-function pickClipAtPlayhead() {
-  const t = state.time;
+function pickClipAtPlayhead(t = state.time) {
   const order = ['text', 'video', 'audio'];
   for (const kind of order) {
     for (const track of state.project.tracks.filter((x) => x.kind === kind)) {
@@ -3352,6 +3352,29 @@ function renderMinimap() {
   win.style.width = `${Math.min(100, (viewW / contentW) * 100)}%`;
   bar.append(win);
 
+  // 片段密度：按视口宽度分桶，越密越亮
+  const videoClips = p.tracks.filter((t) => t.kind === 'video').flatMap((t) => t.clips ?? []);
+  if (videoClips.length) {
+    const buckets = Math.max(40, Math.round(bar.clientWidth / 3));
+    const hits = new Array(buckets).fill(0);
+    for (const c of videoClips) {
+      const a = Math.max(0, Math.min(buckets - 1, Math.floor((c.start / dur) * buckets)));
+      const b = Math.max(0, Math.min(buckets - 1, Math.floor(((c.start + c.duration) / dur) * buckets)));
+      for (let i = a; i <= b; i += 1) hits[i] += 1;
+    }
+    const dense = document.createElement('i');
+    dense.className = 'tl-mini-dense';
+    for (let i = 0; i < buckets; i += 1) {
+      if (!hits[i]) continue;
+      const seg = document.createElement('b');
+      seg.style.left = `${(i / buckets) * 100}%`;
+      seg.style.width = `${(100 / buckets) + 0.2}%`;
+      seg.style.opacity = String(Math.min(0.55, 0.12 + hits[i] * 0.1));
+      dense.append(seg);
+    }
+    bar.append(dense);
+  }
+
   for (const m of p.markers ?? []) {
     const tick = document.createElement('i');
     tick.className = 'tl-mini-mark';
@@ -3363,7 +3386,7 @@ function renderMinimap() {
 }
 
 /** 跳到上一个 / 下一个标记 */
-function jumpToMarker(dir) {
+function jumpToMarker(dir, select = false) {
   const list = (state.project?.markers ?? []).slice().sort((a, b) => a.t - b.t);
   if (!list.length) { flash('还没有标记（按 M 加一个）'); return; }
   const t = state.time;
@@ -3379,6 +3402,18 @@ function jumpToMarker(dir) {
       scroller.scrollLeft = Math.max(0, target.t * state.zoom - scroller.clientWidth * 0.4);
       positionPlayhead();
     }
+  }
+  if (select) {
+    const hit = pickClipAtPlayhead(target.t);
+    if (hit) {
+      state.selected = { trackId: hit.track.id, clipId: hit.clip.id };
+      state.extra.clear();
+      renderAll();
+      flash(`跳到标记 ${fmt(target.t)}，选中了「${hit.clip.label ?? hit.clip.kind}」`);
+      return;
+    }
+    flash('那个位置没有片段');
+    return;
   }
   flash(`跳到标记 ${fmt(target.t)}`);
 }
@@ -3407,7 +3442,10 @@ function renderMarkerList() {
     b.className = 'mk-add mk-jump';
     b.textContent = label;
     b.title = title;
-    b.addEventListener('click', (e) => { e.stopPropagation(); jumpToMarker(dir); });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      jumpToMarker(dir, e.shiftKey);   // Shift：跳过去并把那里的片段也选上
+    });
     return b;
   };
   const sortBtn = document.createElement('button');
@@ -3423,7 +3461,7 @@ function renderMarkerList() {
     save();
     flash('标记已按时间排序');
   });
-  head.append(jumpBtn('◀', '上一个标记', -1), jumpBtn('▶', '下一个标记', 1), sortBtn, add);
+  head.append(jumpBtn('◀', '上一个标记（Shift：并选中那里的片段）', -1), jumpBtn('▶', '下一个标记（Shift：并选中那里的片段）', 1), sortBtn, add);
   box.append(head);
   for (const m of markers) {
     const rowEl = document.createElement('div');

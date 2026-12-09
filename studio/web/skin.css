@@ -1050,3 +1050,14 @@ button.tl-play { flex: 0 0 34px; }
   opacity: .9;
 }
 .tl-minimap:hover .tl-mini-view { background: rgba(124, 108, 255, .26); }
+
+/* 迷你条上的片段密度 */
+.tl-mini-dense { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; pointer-events: none; }
+.tl-mini-dense b { position: absolute; bottom: 0; height: 100%; background: #7d8ba0; border-radius: 1px; }
+
+/* 字幕轨：青色主题，和视频（紫）/音频（绿）区分开 */
+.tl-clip.text { background: linear-gradient(180deg, #1d4a4d, #143639) !important; border-color: #2f7175 !important; }
+.tl-clip.text .tl-clip-name { color: #d7f3f4 !important; }
+.tl-lane.text { background: rgba(58, 198, 205, .045) !important; }
+.tl-track-label span { color: #a9b6c4; }
+.tl-track:has(.tl-lane.text) .tl-track-label span { color: #7fd6db; }
