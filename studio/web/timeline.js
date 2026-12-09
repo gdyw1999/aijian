@@ -219,7 +219,8 @@ async function refreshProjects() {
       const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
       row.innerHTML = `
         <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
-        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${p.lastExportAt ? `<i class="tl-project-out" title="最近出片：${new Date(p.lastExportAt).toLocaleString()}">已出片${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</i>` : ''}</div>`;
+        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${(p.lastExportAt || (p.exports ?? 0) > 0) ? `<a class="tl-project-out" href="/api/export/download?file=${encodeURIComponent(p.lastExportFile ?? '')}" download title="${p.lastExportAt ? `最近出片：${new Date(p.lastExportAt).toLocaleString()}` : `已出 ${p.exports} 版`}（点这里下最近一版）">已出片${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</a>` : ''}</div>`;
+      row.querySelector('.tl-project-out')?.addEventListener('click', (e) => e.stopPropagation());
       const thumb = row.querySelector('.tl-project-thumb');
       thumb?.addEventListener('error', () => {
         const ph = document.createElement('i');
@@ -2146,7 +2147,7 @@ function paintClip(c, clip, el, W, H, forceCover = false) {
     const rate = clip.speedRamp
       ? Math.max(0.25, Math.min(4, rampSpeedAt(clip, (state.time - clip.start) / Math.max(0.001, clip.duration))))
       : 1;
-    el.playbackRate = clip.freeze ? 1 : rate;
+    el.playbackRate = clip.freeze ? 1 : Math.min(2, rate * playRate);
     if (Math.abs(el.currentTime - local) > 0.25) el.currentTime = local;
   } else {
     if (!el.paused) el.pause();
@@ -2872,11 +2873,12 @@ function selectedClip() {
 
 let rafId = null;
 let lastTick = 0;
+let playRate = 1;   // 1 = 正常；长按播放键时 0.5 慢放
 function loop(ts) {
   if (!state.playing) return;
   const dt = lastTick ? Math.min(0.25, (ts - lastTick) / 1000) : 0;
   lastTick = ts;
-  let t = state.time + dt;
+  let t = state.time + dt * playRate;
   if (t >= state.project.duration) t = 0;
   setTime(t);
   rafId = requestAnimationFrame(loop);
@@ -5825,7 +5827,39 @@ function boot() {
     if (e.key === 'Enter') { e.preventDefault(); commitMaskDraw(); }
     else if (e.key === 'Escape') { e.preventDefault(); cancelMaskDraw(); }
   });
-  $('#tlPlay').addEventListener('click', togglePlay);
+  {
+    const playBtn = $('#tlPlay');
+    let holdTimer = null;
+    let longPressed = false;
+    let swallowClick = false;
+    const startHold = () => {
+      longPressed = false;
+      if (holdTimer) clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        longPressed = true;
+        playRate = 0.5;
+        if (!state.playing) togglePlay();
+        playBtn.classList.add('slow');
+        flash('0.5× 慢放（松手恢复）');
+      }, 400);
+    };
+    const endHold = () => {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      if (!longPressed) return;
+      playRate = 1;
+      playBtn.classList.remove('slow');
+      swallowClick = true;
+      flash('恢复 1×');
+      setTimeout(() => { swallowClick = false; }, 80);
+    };
+    playBtn.addEventListener('pointerdown', startHold);
+    playBtn.addEventListener('pointerup', endHold);
+    playBtn.addEventListener('pointerleave', endHold);
+    playBtn.addEventListener('click', () => {
+      if (swallowClick) { swallowClick = false; return; }
+      togglePlay();
+    });
+  }
   $('#tlDelete').addEventListener('click', () => deleteSelected(false));
   $('#tlRipple').addEventListener('click', () => deleteSelected(true));
   $('#tlSplit').addEventListener('click', splitAtPlayhead);
@@ -6137,6 +6171,7 @@ function syncPreviewAudio(t, playing) {
       el = new Audio(audioUrlOf(clip.src));
       el.preload = 'auto';
       el.volume = vol;
+      el.playbackRate = playRate;
       previewAudio.set(clip.id, el);
       try { el.currentTime = offset; } catch { /* 元数据还没到 */ }
       el.play().catch(() => { /* 用户没交互过就先静着 */ });
@@ -6146,6 +6181,7 @@ function syncPreviewAudio(t, playing) {
       continue;
     }
     el.volume = vol;
+    el.playbackRate = playRate;
     if (vol <= 0) { if (!el.paused) el.pause(); continue; }
     if (el.paused) {
       try { el.currentTime = offset; } catch { /* 忽略 */ }

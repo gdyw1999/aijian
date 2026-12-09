@@ -471,12 +471,16 @@ export function loadProject(id) {
   return normalizeProject(JSON.parse(readFileSync(file, 'utf8')));
 }
 
-/** 数一下这个工程已经出过几版（导出文件名以工程 id 开头） */
-function countExports(projectId) {
-  if (!projectId || !existsSync(P.EXPORT_ROOT)) return 0;
+/** 这个工程出过几版、最近一版是哪个文件（导出文件名以工程 id 开头） */
+function exportStats(projectId) {
+  if (!projectId || !existsSync(P.EXPORT_ROOT)) return { count: 0, latest: null };
   try {
-    return readdirSync(P.EXPORT_ROOT).filter((f) => f.startsWith(`${projectId}-`) && f.endsWith('.mp4')).length;
-  } catch { return 0; }
+    const files = readdirSync(P.EXPORT_ROOT)
+      .filter((f) => f.startsWith(`${projectId}-`) && f.endsWith('.mp4'))
+      .map((f) => ({ f, t: statSync(join(P.EXPORT_ROOT, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t);
+    return { count: files.length, latest: files[0]?.f ?? null };
+  } catch { return { count: 0, latest: null }; }
 }
 
 export function listProjects() {
@@ -488,14 +492,17 @@ export function listProjects() {
       try {
         const j = JSON.parse(readFileSync(full, 'utf8'));
         const st = statSync(full);
+        const id = String(j.id ?? f.replace('.json', ''));
+        const ex = exportStats(id);
         return {
-          id: j.id ?? f.replace('.json', ''),
+          id,
           name: j.name ?? f,
           duration: j.duration ?? 0,
           clips: (j.tracks ?? []).reduce((n, t) => n + (t.clips?.length ?? 0), 0),
           mtime: st.mtimeMs,
           lastExportAt: j.lastExportAt ?? null,
-          exports: countExports(String(j.id ?? f.replace('.json', ''))),
+          exports: ex.count,
+          lastExportFile: ex.latest,
         };
       } catch {
         return null;

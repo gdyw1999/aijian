@@ -856,3 +856,19 @@ button.tl-play {
 }
 button.tl-play:hover { filter: brightness(1.08); }
 button.tl-play:active { transform: scale(.96); }
+
+/* 「已出片」现在是个下载链接 */
+.tl-project-out { text-decoration: none; cursor: pointer; }
+.tl-project-out:hover { background: rgba(62,207,142,.30); border-color: rgba(62,207,142,.6); }
+
+/* 首页「开始创作」大卡片：圆角/阴影和其它卡片统一 */
+.hs-create {
+  border-radius: 14px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .28);
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+.hs-create:hover { box-shadow: 0 18px 42px rgba(0, 0, 0, .36); }
+
+/* 素材区：按钮照首页的厚度来 */
+.asset-tabs button { padding: 7px 12px !important; font-size: 12.5px !important; border-radius: 8px !important; }
+.tl-side .ghost.small { min-height: 34px; font-size: 12.5px; border-radius: 8px; }
