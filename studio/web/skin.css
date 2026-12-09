@@ -959,3 +959,48 @@ button.tl-play { flex: 0 0 34px; }
 
 /* 缩放读数别折成两行（工具条窄的时候） */
 #tlZoomLabel { white-space: nowrap; }
+
+/* 属性面板上的标记列表 */
+.tl-marker-list {
+  flex: none;
+  max-height: 34%;
+  overflow: auto;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tl-marker-list .mk-head {
+  margin: 0 0 2px;
+  padding: 0;
+  border: 0;
+}
+.mk-row { display: flex; align-items: center; gap: 6px; }
+.mk-row .mk-time {
+  flex: 1;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, .04);
+  color: var(--ink);
+  cursor: pointer;
+}
+.mk-row .mk-time:hover { background: rgba(124, 108, 255, .18); border-color: rgba(124, 108, 255, .5); }
+.mk-row .mk-del {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid #2a2a3c;
+  background: #1a1a26;
+  color: #9a9aae;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mk-row .mk-del:hover { color: #ff7b7b; border-color: #5a2b2b; background: #24161a; }

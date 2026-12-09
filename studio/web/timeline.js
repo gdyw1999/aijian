@@ -475,6 +475,7 @@ function growDuration() {
 // ── 渲染 ────────────────────────────────────────────
 function renderAll() {
   renderRuler();
+  renderMarkerList();
   renderTracks();
   renderTransport();
   renderInspector();
@@ -1044,6 +1045,7 @@ function openClipMenu(e, track, clip) {
   sep();
   item(`起点对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('start'));
   item(`结尾对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('end'));
+  item('贴到上一段结尾', () => snapSelectionToPrevious());
   sep();
   item(`加溶解转场（${count} 段）`, () => batchTransition());
   item(`淡入淡出 0.3s（${count} 段）`, () => batchFade());
@@ -1108,6 +1110,25 @@ function addEmptyTrack(kind) {
   renderAll();
   save();
   flash(`加了「${track.name}」`);
+}
+
+/** 把选中片段贴到同轨上一段的结尾 */
+function snapSelectionToPrevious() {
+  const items = selectionClips();
+  if (!items.length) { flash('先选一个片段'); return; }
+  snapshot();
+  let moved = 0;
+  for (const { track, clip } of items) {
+    const ends = track.clips
+      .filter((c) => c !== clip && c.start + c.duration <= clip.start + 0.001)
+      .map((c) => c.start + c.duration);
+    if (!ends.length) continue;
+    clip.start = Math.round(Math.max(...ends) * 100) / 100;
+    moved += 1;
+  }
+  renderAll();
+  save();
+  flash(moved ? `${moved} 段贴到上一段结尾` : '前面没有别的片段');
 }
 
 /** 把选中片段的起点/结尾对齐到播放头 */
@@ -1779,7 +1800,7 @@ function setTime(t) {
   positionPlayhead();
   renderTransport();
   draw();
-  syncPreviewAudio(state.time, state.playing);
+  syncPreviewAudio(state.time, state.playing && playDir > 0);
 }
 
 function positionPlayhead() {
@@ -3057,8 +3078,9 @@ function renderTransport() {
   }
   const rateTag = $('#tlRate');
   if (rateTag) {
-    rateTag.hidden = playRate === 1;
-    if (playRate !== 1) rateTag.textContent = `${playRate}×`;
+    const active = playRate !== 1 || playSpeed !== 1 || playDir < 0;
+    rateTag.hidden = !active;
+    if (active) rateTag.textContent = playDir < 0 ? `倒放 ${playSpeed}×` : `${playRate * playSpeed}×`;
   }
   $('#tlDur').textContent = `/ ${fmt(state.project?.duration ?? 0)}`;
   $('#tlPlay').classList.toggle('playing', state.playing);
@@ -3078,12 +3100,16 @@ function selectedClip() {
 let rafId = null;
 let lastTick = 0;
 let playRate = 1;   // 1 = 正常；长按播放键时 0.5 慢放
+let playSpeed = 1;  // J/L 变速档：1× / 2× / 4×
+let playDir = 1;    // 1 正放，-1 倒放
 function loop(ts) {
   if (!state.playing) return;
   const dt = lastTick ? Math.min(0.25, (ts - lastTick) / 1000) : 0;
   lastTick = ts;
-  let t = state.time + dt * playRate;
-  if (t >= state.project.duration) t = 0;
+  let t = state.time + dt * playRate * playSpeed * playDir;
+  if (playDir < 0) {
+    if (t <= 0) { t = 0; transportKey('k'); }
+  } else if (t >= state.project.duration) t = 0;
   setTime(t);
   // 播放头跑出视口就跟着滚，长片预览不用手动拖
   const scroller = $('#tlScroll');
@@ -3099,6 +3125,29 @@ function loop(ts) {
     }
   }
   rafId = requestAnimationFrame(loop);
+}
+
+/** J / K / L：倒放 / 暂停 / 正放（连按加倍速） */
+function transportKey(kind) {
+  if (kind === 'k') {
+    if (state.playing) togglePlay();
+    playSpeed = 1;
+    playDir = 1;
+    renderTransport();
+    return;
+  }
+  const dir = kind === 'l' ? 1 : -1;
+  if (state.playing && playDir === dir) {
+    playSpeed = Math.min(4, playSpeed * 2);
+    flash(`${dir < 0 ? '倒放' : '播放'} ${playSpeed}×`);
+    renderTransport();
+    return;
+  }
+  playDir = dir;
+  playSpeed = 1;
+  if (!state.playing) togglePlay();
+  flash(dir < 0 ? '倒放 1×' : '播放 1×');
+  renderTransport();
 }
 
 function togglePlay() {
@@ -3230,9 +3279,61 @@ function fitZoom() {
   // 适配可以比常规最小缩放更小，不然长片永远铺不满
   state.zoom = clamp(w / dur, 1, MAX_ZOOM);
   renderAll();
-  scroller.scrollLeft = 0;
+  // 播放头放在视口中偏左一点的位置，方便往两边看
+  scroller.scrollLeft = Math.max(0, state.time * state.zoom - (scroller.clientWidth - LABEL_W) * 0.35);
   positionPlayhead();
   flash(`适配窗口：${Math.round(state.zoom)} px/s`);
+}
+
+/** 属性面板顶部的标记列表：点时间跳过去，点 × 删掉 */
+function renderMarkerList() {
+  const box = $('#tlMarkerList');
+  if (!box) return;
+  const markers = state.project?.markers ?? [];
+  box.hidden = !markers.length;
+  box.innerHTML = '';
+  if (!markers.length) return;
+  const head = document.createElement('div');
+  head.className = 'insp-sep mk-head';
+  head.textContent = `标记 ${markers.length}`;
+  box.append(head);
+  for (const m of markers) {
+    const rowEl = document.createElement('div');
+    rowEl.className = 'mk-row';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'mk-time';
+    go.textContent = fmt(m.t);
+    go.title = '跳到这个标记';
+    go.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setTime(m.t);
+      const scroller = $('#tlScroll');
+      if (scroller) {
+        const viewW = scroller.clientWidth;
+        const x = LABEL_W + m.t * state.zoom - scroller.scrollLeft;
+        if (x > viewW - 60 || x < LABEL_W + 20) {
+          scroller.scrollLeft = Math.max(0, m.t * state.zoom - viewW * 0.4);
+          positionPlayhead();
+        }
+      }
+    });
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'mk-del';
+    del.textContent = '×';
+    del.title = '删除这个标记';
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      snapshot();
+      state.project.markers = (state.project.markers ?? []).filter((x) => x !== m);
+      renderAll();
+      save();
+      flash('删掉一个标记');
+    });
+    rowEl.append(go, del);
+    box.append(rowEl);
+  }
 }
 
 function setZoom(z) {
@@ -6299,6 +6400,9 @@ function boot() {
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(e.shiftKey); }
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
     if (e.key === 'm' || e.key === 'M') addMarker();
+    if (!ctrl && !e.altKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); transportKey('j'); }
+    if (!ctrl && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); transportKey('k'); }
+    if (!ctrl && !e.altKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); transportKey('l'); }
     if (!ctrl && (e.key === 'c' || e.key === 'C')) { state.blade = !state.blade; renderTransport(); }
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
