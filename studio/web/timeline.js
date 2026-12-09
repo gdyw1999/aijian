@@ -3352,6 +3352,16 @@ function renderMinimap() {
   win.style.width = `${Math.min(100, (viewW / contentW) * 100)}%`;
   bar.append(win);
 
+  // 选中片段的位置
+  const sel = selectedClip();
+  if (sel) {
+    const hi = document.createElement('i');
+    hi.className = 'tl-mini-sel';
+    hi.style.left = `${(sel.clip.start / dur) * 100}%`;
+    hi.style.width = `${Math.max(0.35, (sel.clip.duration / dur) * 100)}%`;
+    bar.append(hi);
+  }
+
   // 片段密度：按视口宽度分桶，越密越亮
   const videoClips = p.tracks.filter((t) => t.kind === 'video').flatMap((t) => t.clips ?? []);
   if (videoClips.length) {
@@ -3934,6 +3944,36 @@ function renderInspector() {
 
     row('字号', num(clip.size ?? 64, (v) => { clip.size = v; }, { min: 16, max: 200 }));
     row('纵向位置', num(clip.y ?? 0.82, (v) => { clip.y = clamp(v, 0, 1); }, { min: 0, max: 1, step: 0.01 }));
+
+    // 一键把这条字幕的字号/位置/样式/颜色刷到所有字幕
+    const unifyRow = document.createElement('div');
+    unifyRow.className = 'insp-row';
+    unifyRow.innerHTML = '<span>统一全部字幕</span>';
+    const unifyBtn = document.createElement('button');
+    unifyBtn.type = 'button';
+    unifyBtn.className = 'ghost tiny';
+    unifyBtn.textContent = '照这条统一';
+    unifyBtn.title = '把字号、位置、样式、颜色刷到所有字幕片段';
+    unifyBtn.addEventListener('click', async () => {
+      const all = state.project.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
+      if (all.length < 2) { flash('只有一条字幕，不用统一'); return; }
+      const ok = await window.askConfirm?.(`把这条字幕的字号 / 位置 / 样式 / 颜色套到全部 ${all.length} 条字幕？`, { title: '统一字幕样式', okText: '统一' });
+      if (ok === false) return;
+      snapshot();
+      for (const c of all) {
+        if (c === clip) continue;
+        c.size = clip.size ?? 64;
+        c.y = clip.y ?? 0.82;
+        c.color = clip.color ?? '#ffffff';
+        if (clip.style) c.style = clip.style;
+        else delete c.style;
+      }
+      renderAll();
+      save();
+      flash(`已统一 ${all.length} 条字幕`);
+    });
+    unifyRow.append(unifyBtn);
+    box.append(unifyRow);
   } else {
     row('源入点', num(clip.in ?? 0, (v) => { clip.in = Math.max(0, v); }, { min: 0, step: 0.1 }));
     row('变速', num(clip.speed ?? 1, (v) => { clip.speed = clamp(v, 0.1, 8); }, { min: 0.1, max: 8, step: 0.1 }));
@@ -6092,6 +6132,27 @@ async function initCodecSelect() {
 }
 
 /** 导出前先确认画面设置：画幅 / 填充 / 字幕样式 */
+/** 导出前体检：空轨、字幕太快、音频被静音 */
+function preflight() {
+  const p = state.project;
+  const issues = [];
+  const empty = p.tracks.filter((t) => !(t.clips ?? []).length);
+  if (empty.length) issues.push(`${empty.length} 条空轨（${empty.map((t) => t.name).slice(0, 3).join('、')}）`);
+  const texts = p.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
+  const fast = texts.filter((c) => {
+    const chars = String(c.text ?? '').length;
+    return chars >= 12 && chars / Math.max(0.4, c.duration) > 11;
+  });
+  if (fast.length) issues.push(`${fast.length} 条字幕偏快（超过 11 字/秒，最长一条 ${String(fast[0].text ?? '').slice(0, 10)}…）`);
+  const audioClips = p.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.clips ?? []);
+  const silent = audioClips.filter((c) => c.muted || (c.volume ?? 1) === 0);
+  if (!audioClips.length) issues.push('整片没有音频');
+  else if (silent.length) issues.push(`${silent.length} 段音频被静音或音量为 0`);
+  const over = p.tracks.flatMap((t) => t.clips ?? []).filter((c) => c.start + c.duration > p.duration + 0.01);
+  if (over.length) issues.push(`${over.length} 段超出工程时长`);
+  return issues;
+}
+
 function openExportDialog() {
   const d = $('#exportDialog');
   if (!d) { exportVideo(); return; }
@@ -6426,7 +6487,14 @@ function boot() {
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
-  $('#tlExport').addEventListener('click', openExportDialog);
+  $('#tlExport').addEventListener('click', async () => {
+    const issues = preflight();
+    if (issues.length) {
+      const go = await window.askConfirm?.(`导出前检查到 ${issues.length} 项：\n· ${issues.join('\n· ')}\n\n照样导出吗？`, { title: '导出前检查', okText: '照样导出', cancelText: '回去改' });
+      if (go === false) return;
+    }
+    openExportDialog();
+  });
   // 「出完自动打开文件夹」记在本地，下次打开还是上次的选择
   const autoOpen = $('#exAutoOpen');
   if (autoOpen) {
@@ -6542,15 +6610,38 @@ function boot() {
   $('#tlMinimap')?.addEventListener('pointerdown', (e) => {
     const p = state.project;
     if (!p) return;
-    const rect = e.currentTarget.getBoundingClientRect();
+    const bar = e.currentTarget;
+    const rect = bar.getBoundingClientRect();
+    const scroller = $('#tlScroll');
+    if (!scroller) return;
+    const viewW = scroller.clientWidth - LABEL_W;
+    const contentW = Math.max(1, p.duration * state.zoom);
+
+    // 抓住紫色视口块 → 平移（像滚动条）
+    if (e.target.closest('.tl-mini-view')) {
+      e.preventDefault();
+      const grabX = e.clientX - (rect.left + (scroller.scrollLeft / contentW) * rect.width);
+      const move = (ev) => {
+        const ratio = (ev.clientX - grabX - rect.left) / rect.width;
+        scroller.scrollLeft = clamp(ratio * contentW, 0, Math.max(0, contentW - viewW));
+        positionPlayhead();
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        document.body.classList.remove('tl-dragging');
+      };
+      document.body.classList.add('tl-dragging');
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      return;
+    }
+
+    // 点别处 → 跳到那个位置
     const t = clamp(((e.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
     setTime(t);
-    const scroller = $('#tlScroll');
-    if (scroller) {
-      const viewW = scroller.clientWidth - LABEL_W;
-      scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.35);
-      positionPlayhead();
-    }
+    scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.35);
+    positionPlayhead();
   });
 
   window.addEventListener('keydown', (e) => {

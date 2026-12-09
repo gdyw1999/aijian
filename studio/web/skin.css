@@ -1061,3 +1061,17 @@ button.tl-play { flex: 0 0 34px; }
 .tl-lane.text { background: rgba(58, 198, 205, .045) !important; }
 .tl-track-label span { color: #a9b6c4; }
 .tl-track:has(.tl-lane.text) .tl-track-label span { color: #7fd6db; }
+
+/* 迷你条：选中片段高亮 + 视口可拖 */
+.tl-mini-sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, .18);
+  outline: 1px solid rgba(255, 255, 255, .5);
+  pointer-events: none;
+}
+.tl-mini-view { cursor: grab; }
+body.tl-dragging .tl-mini-view { cursor: grabbing; }
+/* 对话框里的多行提示 */
+#askMessage { white-space: pre-line; line-height: 1.7; }
