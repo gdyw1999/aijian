@@ -1193,3 +1193,68 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   font-size: 12.5px;
 }
 .help-search:focus { outline: none; border-color: rgba(124, 108, 255, .6); }
+
+/* 帮助面板：最近用过 */
+.help-recent {
+  padding: 10px 16px 0;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.help-recent b { color: var(--accent-2, #9d8bff); font-size: 12px; }
+.help-recent-list { display: flex; gap: 6px; flex-wrap: wrap; }
+.help-recent-chip {
+  height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 11.5px;
+  border-radius: 999px !important;
+  border: 1px solid rgba(124, 108, 255, .35) !important;
+  background: rgba(124, 108, 255, .14) !important;
+  color: #d6ceff !important;
+  cursor: pointer;
+}
+.help-recent-chip:hover { background: rgba(124, 108, 255, .28) !important; }
+
+/* 字幕查找替换对话框 */
+.subs-replace {
+  width: min(560px, 92vw);
+  border: 1px solid #2a2a3c;
+  border-radius: 14px;
+  background: #12121a;
+  color: #dcdce8;
+  padding: 0;
+}
+.subs-replace::backdrop { background: rgba(0, 0, 0, .55); }
+.sr-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; border-bottom: 1px solid #232332;
+}
+.sr-head h3 { margin: 0; font-size: 14px; }
+.sr-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sr-field { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #b9b9c9; }
+.sr-field > span { width: 72px; flex: none; }
+.sr-field input, .sr-field select {
+  flex: 1; height: 30px; padding: 0 9px;
+  border-radius: 7px; border: 1px solid #2a2a3c; background: #17171f; color: #dcdce8; font-size: 12.5px;
+}
+.sr-field input:focus, .sr-field select:focus { outline: none; border-color: rgba(124, 108, 255, .6); }
+.sr-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #b9b9c9; cursor: pointer; }
+.sr-preview {
+  margin: 2px 0 0;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid #232332;
+  color: #9a9aae;
+  white-space: pre-line;
+}
+.sr-preview.ok { color: #b6ffd9; border-color: rgba(62, 207, 142, .35); background: rgba(62, 207, 142, .1); }
+.sr-preview.bad { color: #ffb4b4; border-color: rgba(255, 120, 120, .35); background: rgba(255, 120, 120, .1); }
+.sr-foot {
+  display: flex; justify-content: flex-end; gap: 10px;
+  padding: 12px 16px; border-top: 1px solid #232332;
+}
+.sr-foot .primary { background: var(--accent) !important; color: #fff !important; border-color: transparent !important; }

@@ -1106,68 +1106,119 @@ function openTimelineMenu(e, atTime) {
   menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
 }
 
-/** 字幕批量查找替换 */
-async function openSubsReplace() {
+/** 字幕批量查找替换（自带实时命中预览） */
+function openSubsReplace() {
+  const dlg = $('#subsReplaceDialog');
+  if (!dlg) return;
   const texts = state.project.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
   if (!texts.length) { flash('没有字幕轨'); return; }
   const sel = selectedClip();
-  const r = await window.askForm?.({
-    title: '字幕查找替换',
-    message: `共 ${texts.length} 条字幕`,
-    okText: '替换',
-    fields: [
-      { name: 'find', label: '查找', placeholder: '要查找的文字', value: localStorage.getItem('aijian.subsFind') ?? '' },
-      { name: 'with', label: '替换为', placeholder: '留空则删除匹配的文字', value: localStorage.getItem('aijian.subsWith') ?? '' },
-      { name: 'regex', label: '按正则匹配（r.Replace 语法）', type: 'checkbox', value: false },
-      {
-        name: 'scope',
-        label: '范围',
-        type: 'select',
-        value: 'all',
-        options: [
-          { value: 'all', label: '全部字幕' },
-          ...(sel && sel.clip.kind === 'text' ? [{ value: 'sel', label: `只看选中的那条（${sel.clip.label ?? '字幕'}）` }] : []),
-        ],
-      },
-    ],
-  });
-  if (!r) return;
-  const find = String(r.find ?? '');
-  if (!find) { flash('查找内容不能为空'); return; }
-  const withText = String(r.with ?? '');
-  localStorage.setItem('aijian.subsFind', find);
-  localStorage.setItem('aijian.subsWith', withText);
-  const useRegex = Boolean(r.regex);
-  const pool = r.scope === 'sel' && sel && sel.clip.kind === 'text' ? [sel.clip] : texts;
-  let regex = null;
-  if (useRegex) {
-    try { regex = new RegExp(find, 'g'); }
-    catch (err) { flash(`正则写错了：${err.message}`); return; }
-  }
-  const matchesIn = (src) => (useRegex ? (src.match(regex) ?? []).length : src.split(find).length - 1);
-  // 先算命中，再让用户确认（预览）
-  const hitList = pool.map((c) => ({ clip: c, count: matchesIn(String(c.text ?? '')) })).filter((x) => x.count > 0);
-  const totalHits = hitList.reduce((sum, x) => sum + x.count, 0);
-  if (!totalHits) { flash('没有匹配的字幕'); return; }
-  const samples = hitList.slice(0, 2).map((x) => `「${String(x.clip.text ?? '').slice(0, 22)}」`);
-  const go = await window.askConfirm?.(
-    `将替换 ${totalHits} 处，涉及 ${hitList.length} 条字幕\n${samples.join('\n')}${hitList.length > 2 ? `\n…还有 ${hitList.length - 2} 条` : ''}`,
-    { title: '确认替换', okText: '替换' },
-  );
-  if (go === false) return;
-  let hits = 0;
-  snapshot();
-  for (const c of pool) {
-    const src = String(c.text ?? '');
-    const count = matchesIn(src);
-    if (!count) continue;
-    c.text = useRegex ? src.replace(regex, withText) : src.split(find).join(withText);
-    hits += count;
-  }
-  if (!hits) { flash('没有匹配的字幕'); return; }
-  renderAll();
-  save();
-  flash(`替换了 ${hits} 处`);
+  const findEl = $('#srFind');
+  const withEl = $('#srWith');
+  const regexEl = $('#srRegex');
+  const presetEl = $('#srPreset');
+  const saveEl = $('#srSavePreset');
+  const scopeEl = $('#srScope');
+  const previewEl = $('#srPreview');
+
+  const readPresets = () => {
+    try { return JSON.parse(localStorage.getItem('aijian.subsPresets') ?? '[]'); } catch { return []; }
+  };
+  const fillPresets = () => {
+    const presets = readPresets();
+    presetEl.innerHTML = '<option value="">（不用预设）</option>' +
+      presets.map((p, i) => `<option value="${i}">${p.find} → ${p.with}</option>`).join('');
+  };
+  fillPresets();
+  findEl.value = localStorage.getItem('aijian.subsFind') ?? '';
+  withEl.value = localStorage.getItem('aijian.subsWith') ?? '';
+  regexEl.checked = false;
+  saveEl.checked = false;
+  scopeEl.innerHTML = '<option value="all">全部字幕</option>' +
+    (sel && sel.clip.kind === 'text' ? '<option value="sel">只看选中的那条</option>' : '');
+  scopeEl.value = 'all';
+
+  const pool = () => (scopeEl.value === 'sel' && sel && sel.clip.kind === 'text' ? [sel.clip] : texts);
+  const matcher = () => {
+    const find = findEl.value;
+    if (!find) return null;
+    if (regexEl.checked) {
+      try { return new RegExp(find, 'g'); } catch { return 'bad'; }
+    }
+    return find;
+  };
+  const countIn = (src, m) => (m instanceof RegExp ? (src.match(m) ?? []).length : m ? src.split(m).length - 1 : 0);
+
+  const preview = () => {
+    const m = matcher();
+    if (m === null) { previewEl.textContent = `共 ${texts.length} 条字幕 · 输入查找内容后这里显示命中数`; previewEl.className = 'sr-preview'; return { hits: 0, clips: 0 }; }
+    if (m === 'bad') { previewEl.textContent = '正则写错了'; previewEl.className = 'sr-preview bad'; return { hits: 0, clips: 0 }; }
+    let hits = 0;
+    let clips = 0;
+    const samples = [];
+    for (const c of pool()) {
+      const n = countIn(String(c.text ?? ''), m);
+      if (!n) continue;
+      hits += n;
+      clips += 1;
+      if (samples.length < 2) samples.push(String(c.text ?? '').slice(0, 16));
+    }
+    previewEl.className = 'sr-preview' + (hits ? ' ok' : '');
+    previewEl.textContent = hits
+      ? `命中 ${hits} 处 · 涉及 ${clips} 条字幕${samples.length ? `（如「${samples[0]}…」）` : ''}`
+      : '没有匹配的字幕';
+    return { hits, clips };
+  };
+
+  presetEl.onchange = () => {
+    const i = presetEl.value;
+    if (i === '') return;
+    const p = readPresets()[Number(i)];
+    if (!p) return;
+    findEl.value = p.find;
+    withEl.value = p.with ?? '';
+    preview();
+  };
+  [findEl, withEl, regexEl, scopeEl].forEach((el) => el.addEventListener('input', preview));
+  preview();
+
+  const close = () => dlg.close();
+  dlg.querySelectorAll('[data-close-sr]').forEach((b) => { b.onclick = close; });
+  $('#srApply').onclick = () => {
+    const m = matcher();
+    if (m === null) { flash('查找内容不能为空'); return; }
+    if (m === 'bad') { flash('正则写错了'); return; }
+    const { hits } = preview();
+    if (!hits) { flash('没有匹配的字幕'); return; }
+    const find = findEl.value;
+    const withText = withEl.value;
+    snapshot();
+    let done = 0;
+    for (const c of pool()) {
+      const src = String(c.text ?? '');
+      const n = countIn(src, m);
+      if (!n) continue;
+      c.text = m instanceof RegExp ? src.replace(m, withText) : src.split(m).join(withText);
+      done += n;
+    }
+    localStorage.setItem('aijian.subsFind', find);
+    localStorage.setItem('aijian.subsWith', withText);
+    if (saveEl.checked) {
+      const presets = readPresets();
+      if (!presets.some((p) => p.find === find && p.with === withText)) {
+        presets.unshift({ find, with: withText });
+        localStorage.setItem('aijian.subsPresets', JSON.stringify(presets.slice(0, 12)));
+      }
+      fillPresets();
+    }
+    renderAll();
+    save();
+    close();
+    flash(`替换了 ${done} 处`);
+  };
+  dlg.showModal();
+  findEl.focus();
+  findEl.select();
 }
 
 /** 在每个标记处把同轨的片段切开 */
@@ -6302,6 +6353,16 @@ function markExported(jobId) {
   renderMarkerList();
   renderMinimap();
   save();
+  const mine = p.markers.find((m) => jobId && m.jobId === jobId) ?? p.markers[p.markers.length - 1];
+  if (mine) {
+    setTime(mine.t);
+    const scroller = $('#tlScroll');
+    if (scroller) {
+      scroller.scrollLeft = Math.max(0, mine.t * state.zoom - (scroller.clientWidth - LABEL_W) * 0.7);
+      positionPlayhead();
+      renderMinimap();
+    }
+  }
 }
 
 /** 导出前体检：空轨、字幕太快、音频被静音 */
@@ -6660,6 +6721,40 @@ function boot() {
   // ? 打开快捷键面板
   document.querySelectorAll('[data-close-help]').forEach((b) => b.addEventListener('click', () => $('#helpDialog')?.close()));
   // 帮助面板里点一行就执行（边看边试）
+  const recentKey = 'aijian.recentActs';
+  const readRecent = () => {
+    try { return JSON.parse(localStorage.getItem(recentKey) ?? '[]'); } catch { return []; }
+  };
+  const pushRecent = (text) => {
+    const list = readRecent().filter((x) => x !== text);
+    list.unshift(text);
+    localStorage.setItem(recentKey, JSON.stringify(list.slice(0, 6)));
+  };
+  const renderRecent = () => {
+    const box = document.querySelector('#helpRecent');
+    if (!box) return;
+    const list = readRecent();
+    box.innerHTML = '';
+    box.hidden = !list.length;
+    if (!list.length) return;
+    const head = document.createElement('b');
+    head.textContent = '最近用过';
+    const wrap = document.createElement('div');
+    wrap.className = 'help-recent-list';
+    for (const text of list) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'help-recent-chip';
+      chip.textContent = text;
+      chip.addEventListener('click', () => {
+        const row = [...document.querySelectorAll('#helpDialog [data-act]')].find((el) => el.textContent.trim() === text);
+        if (row) row.click();
+      });
+      wrap.append(chip);
+    }
+    box.append(head, wrap);
+  };
+  renderRecent();
   const helpActs = {
     play: () => { togglePlay(); },
     back: () => transportKey('j'),
@@ -6695,7 +6790,11 @@ function boot() {
       const fn = helpActs[el.dataset.act];
       if (!fn) return;
       fn();
-      if (el.dataset.act !== 'help') flash(`试了一下：${el.textContent.trim()}`);
+      if (el.dataset.act !== 'help') {
+        pushRecent(el.textContent.trim());
+        renderRecent();
+        flash(`试了一下：${el.textContent.trim()}`);
+      }
     });
   });
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
@@ -6834,19 +6933,37 @@ function boot() {
     const viewW = scroller.clientWidth - LABEL_W;
     const contentW = Math.max(1, p.duration * state.zoom);
 
-    // 抓住紫色视口块 → 平移（像滚动条）
+    // 抓住紫色视口块 → 平移（像滚动条）；没拖动就当成一次点击
     if (e.target.closest('.tl-mini-view')) {
       e.preventDefault();
       const grabX = e.clientX - (rect.left + (scroller.scrollLeft / contentW) * rect.width);
+      const startX = e.clientX;
+      let moved = false;
       const move = (ev) => {
+        if (Math.abs(ev.clientX - startX) > 3) moved = true;
+        if (!moved) return;
         const ratio = (ev.clientX - grabX - rect.left) / rect.width;
         scroller.scrollLeft = clamp(ratio * contentW, 0, Math.max(0, contentW - viewW));
         positionPlayhead();
       };
-      const up = () => {
+      const up = (ev) => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         document.body.classList.remove('tl-dragging');
+        if (moved) return;
+        // 单击：按点到的位置跳，并且如果那里是被静音的音频段就取消静音
+        const t = clamp(((ev.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
+        const mutedHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+          .find((c) => c.muted && t >= c.start && t <= c.start + c.duration);
+        if (mutedHit) {
+          snapshot();
+          delete mutedHit.muted;
+          renderAll();
+          save();
+          flash(`「${mutedHit.label ?? '音频'}」已取消静音`);
+        }
+        setTime(t);
+        renderMinimap();
       };
       document.body.classList.add('tl-dragging');
       window.addEventListener('pointermove', move);
@@ -6872,6 +6989,16 @@ function boot() {
     }
     const t0 = timeAtX(e.clientX);
     const x0 = e.clientX;
+    // 点到被静音的音频段 → 直接取消静音
+    const mutedHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+      .find((c) => c.muted && t0 >= c.start && t0 <= c.start + c.duration);
+    if (mutedHit) {
+      snapshot();
+      delete mutedHit.muted;
+      renderAll();
+      save();
+      flash(`「${mutedHit.label ?? '音频'}」已取消静音`);
+    }
     setTime(t0);
     scroller.scrollLeft = Math.max(0, t0 * state.zoom - viewW * 0.35);
     positionPlayhead();

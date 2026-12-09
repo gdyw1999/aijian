@@ -413,6 +413,7 @@
       <input id="helpSearch" class="help-search" type="search" placeholder="搜一下（如 标记 / 适配 / 波纹）" />
       <button type="button" class="ghost small" data-close-help>关闭</button>
     </header>
+    <div class="help-recent" id="helpRecent" hidden></div>
     <div class="help-grid">
       <div class="help-sec">
         <b>播放</b>
@@ -445,6 +446,23 @@
         <div>拖边缘 = 裁剪 · <kbd>Alt</kbd> 拖动 = 不吸附</div>
       </div>
     </div>
+  </dialog>
+
+  <dialog id="subsReplaceDialog" class="subs-replace">
+    <header class="sr-head"><h3>字幕查找替换</h3><button type="button" class="ghost small" data-close-sr>关闭</button></header>
+    <div class="sr-body">
+      <label class="sr-field"><span>查找</span><input id="srFind" type="text" placeholder="要查找的文字" /></label>
+      <label class="sr-field"><span>替换为</span><input id="srWith" type="text" placeholder="留空则删除匹配的文字" /></label>
+      <label class="sr-field"><span>常用词组</span><select id="srPreset"></select></label>
+      <label class="sr-check"><input id="srRegex" type="checkbox" /> 按正则匹配</label>
+      <label class="sr-check"><input id="srSavePreset" type="checkbox" /> 把这次存为常用词组</label>
+      <label class="sr-field"><span>范围</span><select id="srScope"><option value="all">全部字幕</option><option value="sel">只看选中的那条</option></select></label>
+      <p class="sr-preview" id="srPreview">输入查找内容，这里会显示命中数量</p>
+    </div>
+    <footer class="sr-foot">
+      <button type="button" class="ghost" data-close-sr>取消</button>
+      <button type="button" class="primary" id="srApply">替换</button>
+    </footer>
   </dialog>
 
   <div class="tl-tip" id="tlTip"></div>
