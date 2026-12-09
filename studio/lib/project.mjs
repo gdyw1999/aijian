@@ -386,6 +386,11 @@ export function normalizeProject(input) {
       .sort((a, b) => a.t - b.t),
     tracks: [],
   };
+  // 出片时间：工程列表里标「已出片」用，导出开始时写入
+  if (p.lastExportAt) {
+    const at = Date.parse(String(p.lastExportAt));
+    if (Number.isFinite(at)) project.lastExportAt = new Date(at).toISOString();
+  }
 
   const tracks = Array.isArray(p.tracks) ? p.tracks : [];
   for (const [i, t] of tracks.entries()) {
@@ -481,6 +486,7 @@ export function listProjects() {
           duration: j.duration ?? 0,
           clips: (j.tracks ?? []).reduce((n, t) => n + (t.clips?.length ?? 0), 0),
           mtime: st.mtimeMs,
+          lastExportAt: j.lastExportAt ?? null,
         };
       } catch {
         return null;

@@ -219,7 +219,7 @@ async function refreshProjects() {
       const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
       row.innerHTML = `
         <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
-        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span></div>`;
+        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${p.lastExportAt ? `<i class="tl-project-out" title="最近出片：${new Date(p.lastExportAt).toLocaleString()}">已出片</i>` : ''}</div>`;
       const thumb = row.querySelector('.tl-project-thumb');
       thumb?.addEventListener('error', () => {
         const ph = document.createElement('i');
@@ -543,7 +543,7 @@ function renderTracks() {
       const mute = document.createElement('button');
       mute.className = 'ghost tiny tl-track-mute' + (track.muted ? ' on' : '');
       mute.textContent = 'M';
-      mute.title = '静音';
+      mute.title = `静音（Alt+M 切换选中片段的轨道）`;
       mute.addEventListener('click', () => {
         snapshot();
         track.muted = !track.muted;
@@ -553,7 +553,7 @@ function renderTracks() {
       const solo = document.createElement('button');
       solo.className = 'ghost tiny tl-track-solo' + (track.solo ? ' on' : '');
       solo.textContent = 'S';
-      solo.title = '独奏';
+      solo.title = `独奏（Alt+S 切换选中片段的轨道）`;
       solo.addEventListener('click', () => {
         snapshot();
         track.solo = !track.solo;
@@ -3069,6 +3069,7 @@ function buildKeyCurve(clip) {
   const PAD = 10;
   const picked = new Set();     // 框选中的点
   let boxRect = null;           // 正在拉的选框
+  let dragHint = '';            // 拖动时画在右上角的位移提示
   const updateDelBtn = () => {
     delBtn.hidden = picked.size === 0;
     delBtn.textContent = `删除选中（${picked.size}）`;
@@ -3160,6 +3161,11 @@ function buildKeyCurve(clip) {
       g.font = '10px system-ui, sans-serif';
       g.fillText(keyChannel === 'volume' ? '双击空白处加一个音量点' : '双击空白处加一个关键帧', PAD + 2, H / 2);
     }
+    if (dragHint) {
+      g.font = '10px system-ui, sans-serif';
+      g.fillStyle = 'rgba(255,209,102,.95)';
+      g.fillText(dragHint, W - PAD - 4 - g.measureText(dragHint).width, PAD + 10);
+    }
     if (boxRect) {
       g.fillStyle = 'rgba(124,108,255,.16)';
       g.fillRect(boxRect.x, boxRect.y, boxRect.w, boxRect.h);
@@ -3246,9 +3252,11 @@ function buildKeyCurve(clip) {
           o.k.t = Math.round(clamp(o.t + dt, 0, dur()) * 100) / 100;
           o.k[propName()] = Math.round(clamp(o.v + dv, cfg.min, cfg.max) * 1000) / 1000;
         }
+        dragHint = `Δ ${dt >= 0 ? '+' : ''}${dt.toFixed(2)}s · ${dv >= 0 ? '+' : ''}${dv.toFixed(2)}（${group.length} 个点）`;
       } else {
         hit.t = Math.round(tOf(q.x) * 100) / 100;
         hit[propName()] = Math.round(vOf(q.y) * 1000) / 1000;
+        dragHint = `${hit.t.toFixed(2)}s · ${Number(hit[propName()] ?? 0).toFixed(2)}`;
       }
       moved = true;
       keysWrite().sort((a, b) => a.t - b.t);
@@ -3258,6 +3266,7 @@ function buildKeyCurve(clip) {
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      dragHint = '';
       if (!moved) { state.undo.pop(); return; }
       renderAll();
       save();
@@ -4534,6 +4543,7 @@ async function batchExport(variants) {
   } finally {
     if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
     if (pauseBtn) { pauseBtn.hidden = true; pauseBtn.onclick = null; pauseBtn.disabled = false; }
+    refreshProjects();
   }
 }
 
@@ -4853,6 +4863,7 @@ const LIB_LABELS = { all: '全部', music: '音乐', sfx: '音效', sticker: '�
 let libAudio = null;
 
 async function openLibrary() {
+  libHayCache = null;
   const panel = $('#libPanel');
   if (!panel) return;
   panel.hidden = false;
@@ -4870,6 +4881,27 @@ async function openLibrary() {
 }
 
 const LIB_RECENT_KEY = 'aijian.libRecent';
+
+let libHayCache = null;
+
+/** 名字 → 全拼 + 首字母（表在 lib-pinyin.js，只收录素材名里出现过的字） */
+function libPinyinOf(text) {
+  const map = window.LIB_PINYIN ?? {};
+  let full = '';
+  let ini = '';
+  for (const ch of String(text ?? '')) {
+    const py = map[ch];
+    if (py) { full += py; ini += py[0]; }
+    else if (/[a-z0-9]/i.test(ch)) { full += ch.toLowerCase(); ini += ch.toLowerCase(); }
+    else if (/\s/.test(ch)) { full += ' '; ini += ' '; }
+  }
+  return { full, ini };
+}
+
+function libHaystackOf(item) {
+  const py = libPinyinOf(item.name);
+  return `${item.name} ${item.nameEn ?? ''} ${(item.tags ?? []).join(' ')} ${py.full} ${py.ini}`.toLowerCase();
+}
 
 function libRecentList() {
   try {
@@ -4993,12 +5025,17 @@ function renderLibList(reset = false) {
   const q = ($('#libSearch')?.value ?? '').trim().toLowerCase();
   const recent = libRecentList();
   const recentOrder = new Map(recent.map((r, i) => [r.id, i]));
-  const items = (state.library?.items ?? []).filter((it) => {
+  const all = state.library?.items ?? [];
+  if (!libHayCache) {
+    libHayCache = new Map();
+    for (const it of all) libHayCache.set(it.id, libHaystackOf(it));
+  }
+  const items = all.filter((it) => {
     if (state.libCat === 'recent') {
       if (!recentOrder.has(it.id)) return false;
     } else if (state.libCat !== 'all' && it.cat !== state.libCat) return false;
     if (!q) return true;
-    return `${it.name} ${it.nameEn} ${(it.tags ?? []).join(' ')}`.toLowerCase().includes(q);
+    return (libHayCache.get(it.id) ?? libHaystackOf(it)).includes(q);
   });
   if (state.libCat === 'recent') items.sort((a, b) => (recentOrder.get(a.id) ?? 99) - (recentOrder.get(b.id) ?? 99));
   box.innerHTML = '';
@@ -5669,6 +5706,7 @@ async function exportVideo() {
   } finally {
     state.exporting = false;
     if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
+    refreshProjects();   // 出片后工程卡片要标「已出片」
   }
 }
 
@@ -5919,6 +5957,23 @@ function boot() {
       return;
     }
     if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+    if (e.altKey && !ctrl && (e.key.toLowerCase() === 'm' || e.key.toLowerCase() === 's')) {
+      const sel = selectedClip();
+      if (!sel) return;
+      e.preventDefault();
+      snapshot();
+      const track = sel.track;
+      if (e.key.toLowerCase() === 'm') {
+        track.muted = !track.muted;
+        flash(`「${track.name}」${track.muted ? '已静音' : '已取消静音'}`);
+      } else {
+        track.solo = !track.solo;
+        flash(`「${track.name}」${track.solo ? '独奏' : '取消独奏'}`);
+      }
+      renderTracks();
+      save();
+      return;
+    }
     if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelection(); return; }
     if (ctrl && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
     if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }

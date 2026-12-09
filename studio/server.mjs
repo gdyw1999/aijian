@@ -520,6 +520,8 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       if (!body.project) return sendJson(res, 400, { error: '缺少 project' });
       const project = saveProject(body.project);
+      project.lastExportAt = new Date().toISOString();
+      saveProject(project);
       const r = await startBatchExport(normalizeProject(project), body.variants ?? []);
       return sendJson(res, 202, { batchId: r.batchId, count: r.count });
     }
@@ -562,6 +564,8 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       if (!body.project) return sendJson(res, 400, { error: '缺少 project' });
       const project = saveProject(body.project);
+      project.lastExportAt = new Date().toISOString();
+      saveProject(project);
       const out = join(EXPORT_ROOT, `${project.id}-${Date.now().toString(36)}.mp4`);
       const job = {
         id: `e-${Date.now().toString(36)}`, status: 'running', progress: 0, t: 0,
