@@ -942,6 +942,30 @@ function batchFade(seconds = 0.3) {
   flash(`已给 ${items.length} 个片段加淡入淡出`);
 }
 
+/** 层级：z 大的画在上面（同一时刻谁压谁） */
+function shiftSelectionZ(delta) {
+  const items = selectionClips();
+  if (!items.length) return;
+  snapshot();
+  for (const { clip } of items) clip.z = clamp(Math.round((clip.z ?? 0) + delta), -50, 50);
+  renderAll();
+  save();
+  flash(delta > 0 ? '往上挪了一层' : '往下挪了一层');
+}
+
+function pinSelectionZ(top) {
+  const items = selectionClips();
+  if (!items.length) return;
+  const all = state.project.tracks.flatMap((t) => t.clips.map((c) => c.z ?? 0));
+  const max = Math.max(...all, 0);
+  const min = Math.min(...all, 0);
+  snapshot();
+  for (const { clip } of items) clip.z = top ? max + 1 : min - 1;
+  renderAll();
+  save();
+  flash(top ? '已置顶' : '已置底');
+}
+
 /** 片段右键菜单：拆分 / 复制粘贴 / 批量转场 / 成组 / 删除 */
 function openClipMenu(e, track, clip) {
   const sel = selectedClip();
@@ -979,6 +1003,11 @@ function openClipMenu(e, track, clip) {
   sep();
   item(`加溶解转场（${count} 段）`, () => batchTransition());
   item(`淡入淡出 0.3s（${count} 段）`, () => batchFade());
+  sep();
+  item(`上移一层（z=${clip.z ?? 0}）`, () => shiftSelectionZ(1));
+  item('下移一层', () => shiftSelectionZ(-1));
+  item('置顶', () => pinSelectionZ(true));
+  item('置底', () => pinSelectionZ(false));
   sep();
   item(clip.groupId ? '解组' : '成组（Shift 多选）', () => (clip.groupId ? ungroupSelection() : groupSelection()));
   sep();
@@ -1892,16 +1921,20 @@ function draw() {
 
   const list = activeClips(state.time);
   // 轨道数组靠前的在上层：从下往上画；同轨内按起点顺序画，后出现的压在上面
+  // clip.z 可以单独把某段拎上来/压下去（谁压谁）：z 大的后画，z 相同保持原顺序
+  const order = [];
   for (const track of state.project.tracks.slice().reverse()) {
     if (track.kind === 'audio') continue;
     const clips = track.clips
       .filter((c) => state.time >= c.start && state.time < c.start + c.duration)
       .sort((a, b) => a.start - b.start);
-    for (const clip of clips) {
-      if (clip.kind === 'text') drawText(clip, W, H, track);
-      else if (clip.kind === 'sequence') drawSequence(clip, W, H, track);
-      else drawVisual(clip, W, H, track);
-    }
+    for (const clip of clips) order.push({ track, clip });
+  }
+  order.sort((a, b) => (a.clip.z ?? 0) - (b.clip.z ?? 0));
+  for (const { track, clip } of order) {
+    if (clip.kind === 'text') drawText(clip, W, H, track);
+    else if (clip.kind === 'sequence') drawSequence(clip, W, H, track);
+    else drawVisual(clip, W, H, track);
   }
 
   // 手画蒙版时的轮廓与点
@@ -2580,6 +2613,12 @@ function drawVisual(clip, W, H, track) {
       roundRectPath(ctx, box.x, box.y, box.w, box.h, box.r);
       ctx.clip();
       ctx.translate(box.x, box.y);
+      // 裁切：只取源画面的一块铺满小窗（crop 是源画面的比例）
+      const crop = clip.frame?.crop;
+      if (crop && (crop.x > 0.001 || crop.y > 0.001 || crop.w < 0.999 || crop.h < 0.999)) {
+        ctx.scale(1 / Math.max(0.05, crop.w), 1 / Math.max(0.05, crop.h));
+        ctx.translate(-crop.x * box.w, -crop.y * box.h);
+      }
       paintClip(ctx, clip, el, box.w, box.h, true);
       ctx.restore();
     }
@@ -2642,7 +2681,18 @@ function drawVisual(clip, W, H, track) {
     ctx.save();
     roundRectPath(ctx, offBox.x + mods.dx, offBox.y + mods.dy, offBox.w, offBox.h, offBox.r);
     ctx.clip();
-    ctx.drawImage(off.canvas, offBox.x + mods.dx, offBox.y + mods.dy, offBox.w, offBox.h);
+    const oc = clip.frame?.crop;
+    if (oc && (oc.x > 0.001 || oc.y > 0.001 || oc.w < 0.999 || oc.h < 0.999)) {
+      const sw = off.canvas.width;
+      const sh = off.canvas.height;
+      ctx.drawImage(
+        off.canvas,
+        oc.x * sw, oc.y * sh, Math.max(1, oc.w * sw), Math.max(1, oc.h * sh),
+        offBox.x + mods.dx, offBox.y + mods.dy, offBox.w, offBox.h,
+      );
+    } else {
+      ctx.drawImage(off.canvas, offBox.x + mods.dx, offBox.y + mods.dy, offBox.w, offBox.h);
+    }
     ctx.restore();
     ctx.restore();
     return;
@@ -3369,6 +3419,44 @@ function renderInspector() {
       row('位置 X', num(f.x, (v) => setF('x', clamp(v, -0.5, 1)), { min: -0.5, max: 1, step: 0.01 }));
       row('位置 Y', num(f.y, (v) => setF('y', clamp(v, -0.5, 1)), { min: -0.5, max: 1, step: 0.01 }));
       row('圆角', num(f.radius ?? 0, (v) => setF('radius', clamp(v, 0, 60)), { min: 0, max: 60, step: 1 }));
+
+      // 裁切：只取源画面的一块（0–1 比例），切掉截图边缘/水印
+      const crop = f.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+      const setCrop = (key, v) => {
+        const next = { ...crop, [key]: clamp(v, 0, 1) };
+        next.w = clamp(next.w, 0.05, Math.max(0.05, 1 - next.x));
+        next.h = clamp(next.h, 0.05, Math.max(0.05, 1 - next.y));
+        snapshot();
+        if (next.x < 0.001 && next.y < 0.001 && next.w > 0.999 && next.h > 0.999) delete f.crop;
+        else f.crop = next;
+        clip.frame = { ...f };
+        renderAll();
+        save();
+      };
+      row('裁切左', num(crop.x, (v) => setCrop('x', v), { min: 0, max: 0.95, step: 0.01 }));
+      row('裁切上', num(crop.y, (v) => setCrop('y', v), { min: 0, max: 0.95, step: 0.01 }));
+      row('裁切宽', num(crop.w, (v) => setCrop('w', v), { min: 0.05, max: 1, step: 0.01 }));
+      row('裁切高', num(crop.h, (v) => setCrop('h', v), { min: 0.05, max: 1, step: 0.01 }));
+      if (f.crop) {
+        const reset = document.createElement('button');
+        reset.className = 'ghost tiny';
+        reset.textContent = '复位裁切';
+        reset.addEventListener('click', () => {
+          snapshot();
+          delete f.crop;
+          clip.frame = { ...f };
+          renderAll();
+          save();
+        });
+        row('裁切', reset);
+      }
+      row('层级 z', num(clip.z ?? 0, (v) => {
+        snapshot();
+        const z = Math.round(clamp(v, -50, 50));
+        if (z === 0) delete clip.z; else clip.z = z;
+        renderAll();
+        save();
+      }, { min: -50, max: 50, step: 1 }));
     }
   }
 

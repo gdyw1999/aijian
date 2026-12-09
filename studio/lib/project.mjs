@@ -215,16 +215,30 @@ function normalizeClip(c) {
     if (pts.length) clip.volumeKeys = pts.slice(0, 40);
   }
 
-  // 画中画：宽高和位置都是画布比例（字幕不参与）
+  // 画中画：宽高和位置都是画布比例（字幕不参与）；crop 是取源画面的哪一块
   if (c.frame && clip.kind !== 'text' && clip.kind !== 'sequence') {
     const width = clampNum(c.frame.width ?? 0.4, 0.05, 1, 0.4);
     const height = clampNum(c.frame.height ?? 0.36, 0.05, 1, 0.36);
     const x = clampNum(c.frame.x ?? 0.05, -0.5, 1, 0.05);
     const y = clampNum(c.frame.y ?? 0.06, -0.5, 1, 0.06);
     const radius = clampNum(c.frame.radius ?? 0, 0, 60, 0);
-    if (width < 0.999 || height < 0.999 || Math.abs(x) > 0.001 || Math.abs(y) > 0.001) {
-      clip.frame = { width, height, x, y, radius };
+    const frame = { width, height, x, y, radius };
+    const cr = c.frame.crop;
+    if (cr && typeof cr === 'object') {
+      const cx = clampNum(cr.x ?? 0, 0, 0.95, 0);
+      const cy = clampNum(cr.y ?? 0, 0, 0.95, 0);
+      const cw = clampNum(cr.w ?? 1, 0.05, Math.max(0.05, 1 - cx), 1);
+      const ch = clampNum(cr.h ?? 1, 0.05, Math.max(0.05, 1 - cy), 1);
+      if (cx > 0.001 || cy > 0.001 || cw < 0.999 || ch < 0.999) frame.crop = { x: cx, y: cy, w: cw, h: ch };
     }
+    if (width < 0.999 || height < 0.999 || Math.abs(x) > 0.001 || Math.abs(y) > 0.001 || frame.crop) {
+      clip.frame = frame;
+    }
+  }
+  // 叠放次序：z 大的压在上面（同 z 按轨道/起点）
+  const zOrder = Number(c.z);
+  if (Number.isFinite(zOrder) && Math.abs(zOrder) > 0.001) {
+    clip.z = Math.max(-50, Math.min(50, Math.round(zOrder)));
   }
   if (c.easing === 'smooth') clip.easing = 'smooth';   // 关键帧插值（默认线性，不存字段）
 
