@@ -310,7 +310,13 @@ async function copyText(text, note) {
     const el = document.querySelector('#assistState');
     if (el) el.textContent = note;
   } catch (e) {
-    window.prompt('复制失败，手动复制这段：', text);
+    // 剪贴板被拒时把内容摊出来让人自己选，别用 Electron 不支持的 prompt
+    window.askForm?.({
+      title: '复制失败',
+      message: '手动选中下面这段复制：',
+      okText: '关闭',
+      fields: [{ name: 'text', label: '', type: 'textarea', rows: 6, value: text, readonly: true }],
+    });
   }
 }
 

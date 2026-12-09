@@ -355,7 +355,7 @@ async function importLocalFiles(files, track = null, at = null) {
 
 /** 重链：把工程里所有指向旧路径的片段换到新文件 */
 async function relinkMedia(oldPath) {
-  const next = window.prompt('新的文件路径', '');
+  const next = await askText('新的文件路径', '', { title: '重链素材' });
   if (!next) return;
   const info = await api(`/api/media/info?path=${encodeURIComponent(next)}`);
   if (info.error) { flash('这个文件读不出来：' + info.error); return; }
@@ -3938,21 +3938,41 @@ function ungroupSelection() {
 /** 一键成片：素材库里的素材自动切片 + 转场 */
 async function autoFilm() {
   const sources = [...state.media.keys()];
-  if (!sources.length) {
-    const typed = window.prompt('素材路径（可以用分号隔开多个）', '');
-    if (!typed) return;
-    sources.push(...typed.split(/[;\n]/).map((s) => s.trim()).filter(Boolean));
+  const needSources = !sources.length;
+  const form = await askForm({
+    title: '一键成片',
+    message: '用工程里的素材自动切片 + 转场。',
+    fields: [
+      ...(needSources ? [{ name: 'sources', label: '素材路径（分号分隔）', placeholder: 'D:\\a.mp4; D:\\b.mp4' }] : []),
+      { name: 'seconds', label: '成片多长（秒）', type: 'number', value: '20' },
+      {
+        name: 'how',
+        label: '怎么切',
+        type: 'select',
+        value: '1',
+        options: [
+          { value: '1', label: '按语音（去停顿）' },
+          { value: '2', label: '按镜头（画面切换处）' },
+          { value: '3', label: '均匀切' },
+          { value: '4', label: '按节拍（需要一首音乐）' },
+        ],
+      },
+      { name: 'music', label: '节拍配乐路径（选「按节拍」才用）', placeholder: '可留空' },
+    ],
+  });
+  if (!form) return;
+  if (needSources) {
+    sources.push(...String(form.sources ?? '').split(/[;\n]/).map((s) => s.trim()).filter(Boolean));
   }
-  const seconds = Number(window.prompt('成片多长（秒）', '20') ?? '');
+  if (!sources.length) { flash('没有可用素材'); return; }
+  const seconds = Number(form.seconds) || 0;
   if (!seconds) return;
-  const how = window.prompt('怎么切？\n1 = 按语音（去停顿）\n2 = 按镜头（画面切换处）\n3 = 均匀切\n4 = 按节拍（需要一首音乐）\n\n输入 1 / 2 / 3 / 4', '1');
-  if (how === null) return;
-  const pick = how.trim();
+  const pick = String(form.how ?? '1').trim();
   const mode = pick === '2' ? 'shots' : pick === '3' ? 'uniform' : pick === '4' ? 'beat' : 'speech';
   let musicPath = '';
   if (mode === 'beat') {
-    musicPath = window.prompt('音乐路径（用来找节拍）', '') ?? '';
-    if (!musicPath) return;
+    musicPath = String(form.music ?? '').trim();
+    if (!musicPath) { flash('按节拍切需要填一首音乐'); return; }
   }
   const captions = mode === 'beat' ? false : window.confirm('自动生成字幕？\n（本地识别，素材不出机器；会比较慢）');
   flash(mode === 'speech' ? '正在检测语音…' : mode === 'shots' ? '正在检测镜头…' : mode === 'beat' ? '正在找节拍…' : '正在切片…');
@@ -3973,9 +3993,18 @@ async function autoFilm() {
 
 /** 自动配乐：按工程时长铺满音乐，默认闪避 */
 async function autoMusic() {
-  const src = window.prompt('音乐路径（.mp3/.wav/.m4a）', '');
+  const form = await askForm({
+    title: '自动配乐',
+    message: '按工程时长铺满一首音乐，默认带人声闪避。',
+    fields: [
+      { name: 'src', label: '音乐路径（.mp3/.wav/.m4a）', placeholder: 'D:\\bgm.mp3' },
+      { name: 'volume', label: '音量（0–1）', value: '0.35' },
+    ],
+  });
+  if (!form) return;
+  const src = String(form.src ?? '').trim();
   if (!src) return;
-  const volume = Number(window.prompt('音乐音量（0–1，默认 0.35）', '0.35') ?? '0.35');
+  const volume = Number(form.volume) || 0.35;
   await save();
   try {
     const r = await api('/api/editor/apply', {
@@ -4077,7 +4106,7 @@ async function refreshPresets() {
 }
 
 async function savePresetFromProject() {
-  const name = window.prompt('这个预设叫什么？（比如「蓝调科普」「聊天体」）', '我的预设');
+  const name = await askText('这个预设叫什么？（比如「蓝调科普」「聊天体」）', '我的预设', { title: '存预设' });
   if (!name) return;
   await save();
   try {
@@ -4127,12 +4156,23 @@ async function deletePreset() {
 
 /** 相册：一批图片 → 自动推拉 + 转场 */
 async function makeAlbum() {
-  const folder = window.prompt('图片文件夹（支持 jpg/png/webp/bmp，按文件名排序）', '');
+  const form = await askForm({
+    title: '图片相册',
+    message: '一批图片 → 自动推拉 + 转场，可以带标题和配乐。',
+    fields: [
+      { name: 'folder', label: '图片文件夹（支持 jpg/png/webp/bmp，按文件名排序）', placeholder: 'D:\\photos' },
+      { name: 'each', label: '每张停留几秒', type: 'number', value: '3' },
+      { name: 'title', label: '标题文案（可留空）', placeholder: '可留空' },
+      { name: 'music', label: '配乐路径（可留空）', placeholder: '可留空' },
+    ],
+  });
+  if (!form) return;
+  const folder = String(form.folder ?? '').trim();
   if (!folder) return;
-  const each = Number(window.prompt('每张停留几秒', '3') ?? '');
+  const each = Number(form.each) || 0;
   if (!each) return;
-  const title = window.prompt('标题文案（可留空）', '') ?? '';
-  const music = window.prompt('配乐路径（可留空）', '') ?? '';
+  const title = String(form.title ?? '');
+  const music = String(form.music ?? '');
   flash('正在生成相册…');
   try {
     const { project, summary } = await api('/api/album/film', {
