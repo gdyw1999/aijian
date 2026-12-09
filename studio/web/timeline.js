@@ -5552,39 +5552,82 @@ async function batchExport(variants) {
   try {
     const started = await api('/api/export/batch', { project: state.project, variants });
     batchId = started.batchId;
-    for (let i = 0; i < 1500; i += 1) {
-      await new Promise((r) => setTimeout(r, 900));
-      const st = await api('/api/export/batch?id=' + encodeURIComponent(batchId));
+
+    // 收尾：拿最后一帧状态，接上「打开文件夹 / 提示语」这套逻辑
+    const finish = (st) => {
       render(st);
-      if (!st.variants.some((v) => v.status === 'running' || v.status === 'waiting')) {
-        if (text) {
-          text.textContent = st.status === 'done'
-            ? `多版本导出完成（${st.variants.length} 版）`
-            : st.status === 'cancelled' ? '多版本导出已取消' : '部分版本失败';
-        }
-        const dones = st.variants.filter((v) => v.status === 'done' && v.file);
-        if (dones.length && revealBtn) {
-          revealBtn.hidden = false;
-          if (dones.length > 1) {
-            revealBtn.textContent = '打开全部';
-            revealBtn.onclick = () => api('/api/export/reveal', { folder: true })
-              .catch((e) => flash('打开文件夹失败：' + e.message));
-            if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { folder: true }).catch(() => {});
-          } else {
-            const name = decodeURIComponent(String(dones[0].file).split('file=')[1] ?? '');
-            revealBtn.textContent = '打开文件夹';
-            revealBtn.onclick = () => api('/api/export/reveal', { file: name })
-              .catch((e) => flash('打开文件夹失败：' + e.message));
-            if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { file: name }).catch(() => {});
-          }
-        }
-        if (st.status === 'done') flash(`多版本导出完成：${st.variants.length} 版`);
-        else if (st.status === 'cancelled') flash('多版本导出已取消');
-        else flash('部分版本失败，看工具栏里的状态');
-        return;
+      if (text) {
+        text.textContent = st.status === 'done'
+          ? `多版本导出完成（${st.variants.length} 版）`
+          : st.status === 'cancelled' ? '多版本导出已取消' : '部分版本失败';
       }
+      const dones = st.variants.filter((v) => v.status === 'done' && v.file);
+      if (dones.length && revealBtn) {
+        revealBtn.hidden = false;
+        if (dones.length > 1) {
+          revealBtn.textContent = '打开全部';
+          revealBtn.onclick = () => api('/api/export/reveal', { folder: true })
+            .catch((e) => flash('打开文件夹失败：' + e.message));
+          if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { folder: true }).catch(() => {});
+        } else {
+          const name = decodeURIComponent(String(dones[0].file).split('file=')[1] ?? '');
+          revealBtn.textContent = '打开文件夹';
+          revealBtn.onclick = () => api('/api/export/reveal', { file: name })
+            .catch((e) => flash('打开文件夹失败：' + e.message));
+          if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { file: name }).catch(() => {});
+        }
+      }
+      if (st.status === 'done') flash(`多版本导出完成：${st.variants.length} 版`);
+      else if (st.status === 'cancelled') flash('多版本导出已取消');
+      else flash('部分版本失败，看工具栏里的状态');
+    };
+
+    // SSE 推送进度；断线自动退回轮询（老的稳路子还在）
+    const watch = () => new Promise((resolve, reject) => {
+      let settled = false;
+      let source;
+      try {
+        source = new EventSource(`/api/export/batch/stream?id=${encodeURIComponent(batchId)}`);
+      } catch (e) { reject(e); return; }
+      const clean = () => { try { source.close(); } catch { /* ignore */ } };
+      source.onmessage = (ev) => {
+        try {
+          const st = JSON.parse(ev.data);
+          render(st);
+          batchId = st.id ?? batchId;
+        } catch { /* 单帧坏了继续 */ }
+      };
+      source.addEventListener('end', (ev) => {
+        if (settled) return;
+        settled = true;
+        clean();
+        try { resolve(JSON.parse(ev.data)); } catch { reject(new Error('收尾数据坏了')); }
+      });
+      source.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clean();
+        reject(new Error('SSE 断开'));
+      };
+    });
+
+    const poll = async () => {
+      for (let i = 0; i < 1500; i += 1) {
+        await new Promise((r) => setTimeout(r, 900));
+        const st = await api('/api/export/batch?id=' + encodeURIComponent(batchId));
+        render(st);
+        if (!st.variants.some((v) => v.status === 'running' || v.status === 'waiting')) return st;
+      }
+      throw new Error('超时');
+    };
+
+    let finalState;
+    try {
+      finalState = await watch();       // SSE 一路推完
+    } catch {
+      finalState = await poll();        // SSE 不通就退回轮询
     }
-    if (text) text.textContent = '多版本导出超时，去导出历史里看';
+    finish(finalState);
   } catch (e) {
     if (out) out.innerHTML = `<div class="row"><span>失败：${escapeHtml(e.message)}</span><span></span></div>`;
     if (text) text.textContent = `多版本导出失败：${e.message}`;

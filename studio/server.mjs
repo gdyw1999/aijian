@@ -557,6 +557,61 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    // 多版本导出进度：SSE 推送，省掉客户端每 900ms 一次轮询
+    if (req.method === 'GET' && pathname === '/api/export/batch/stream') {
+      const id = url.searchParams.get('id') ?? '';
+      const batch = getBatch(id);
+      if (!batch) return sendJson(res, 404, { error: '作业不存在' });
+      const snapshot = () => ({
+        id: batch.id,
+        status: batch.status,
+        paused: Boolean(batch.paused),
+        startedAt: batch.startedAt ?? null,
+        duration: batch.duration ?? null,
+        fps: batch.fps ?? 30,
+        eta: batchEta(batch),
+        variants: batch.variants.map((v) => ({
+          aspect: v.aspect,
+          fit: v.fit,
+          status: v.status,
+          progress: v.progress ?? 0,
+          t: v.t ?? 0,
+          seconds: v.seconds ?? null,
+          error: v.error,
+          file: v.file ? `/api/export/download?file=${encodeURIComponent(basename(v.file))}` : null,
+        })),
+      });
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      let closed = false;
+      let lastJson = '';
+      const tick = () => {
+        if (closed) return;
+        const data = JSON.stringify(snapshot());
+        if (data !== lastJson) {
+          lastJson = data;
+          res.write(`data: ${data}\n\n`);
+        } else {
+          res.write(': keep-alive\n\n');
+        }
+        const done = batch.variants.every((v) => v.status !== 'running' && v.status !== 'waiting');
+        if (done && batch.status !== 'running') {
+          res.write(`event: end\ndata: ${data}\n\n`);
+          clearInterval(timer);
+          closed = true;
+          res.end();
+        }
+      };
+      const timer = setInterval(tick, 600);
+      req.on('close', () => { closed = true; clearInterval(timer); });
+      tick();
+      return;
+    }
+
     if (req.method === 'GET' && pathname === '/api/export/download') {
       const name = url.searchParams.get('file') ?? '';
       if (!/^[\w\-.]+\.(mp4|png)$/.test(name)) return sendJson(res, 400, { error: '文件名不合法' });
