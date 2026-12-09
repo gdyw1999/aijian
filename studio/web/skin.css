@@ -1281,3 +1281,5 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   padding: 2px 8px;
   white-space: nowrap;
 }
+
+.help-tools { gap: 8px; }

@@ -228,6 +228,34 @@ async function refreshProjects() {
         <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
         <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${(p.lastExportAt || (p.exports ?? 0) > 0) ? `<a class="tl-project-out" href="/api/export/download?file=${encodeURIComponent(p.lastExportFile ?? '')}" download title="${p.lastExportAt ? `最近出片：${new Date(p.lastExportAt).toLocaleString()}` : `已出 ${p.exports} 版`}（点这里下最近一版）">已出片${p.lastExportAt ? ` ${new Date(p.lastExportAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</a>` : ''}</div>`;
       row.querySelector('.tl-project-out')?.addEventListener('click', (e) => e.stopPropagation());
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTrackMenu();
+        const menu = document.createElement('div');
+        menu.className = 'tl-menu';
+        const item = (label, fn) => {
+          const b = document.createElement('button');
+          b.textContent = label;
+          b.addEventListener('click', () => { closeTrackMenu(); fn(); });
+          menu.append(b);
+        };
+        item('复制工程路径', async () => {
+          try {
+            const r = await api('/api/projects/locate', { id: p.id });
+            await navigator.clipboard.writeText(r.path);
+            flash('工程路径已复制');
+          } catch (err) { flash('复制失败：' + err.message); }
+        });
+        item('在文件夹里显示', async () => {
+          try { await api('/api/projects/locate', { id: p.id, reveal: true }); flash('已在文件夹里定位'); }
+          catch (err) { flash('打开失败：' + err.message); }
+        });
+        document.body.append(menu);
+        const r2 = menu.getBoundingClientRect();
+        menu.style.left = `${Math.min(e.clientX, window.innerWidth - r2.width - 8)}px`;
+        menu.style.top = `${Math.min(e.clientY, window.innerHeight - r2.height - 8)}px`;
+      });
       const thumb = row.querySelector('.tl-project-thumb');
       thumb?.addEventListener('error', () => {
         const ph = document.createElement('i');
@@ -6812,6 +6840,14 @@ function boot() {
     const last = readLast();
     last[text] = Date.now();
     localStorage.setItem(lastKey, JSON.stringify(last));
+    const times = readTimes();
+    const arr = (times[text] ?? []).concat(Date.now()).slice(-8);
+    times[text] = arr;
+    localStorage.setItem(timesKey, JSON.stringify(times));
+  };
+  const timesKey = 'aijian.actTimes';
+  const readTimes = () => {
+    try { return JSON.parse(localStorage.getItem(timesKey) ?? '{}'); } catch { return {}; }
   };
   const readLast = () => {
     try { return JSON.parse(localStorage.getItem(lastKey) ?? '{}'); } catch { return {}; }
@@ -6839,13 +6875,26 @@ function boot() {
     const wrap = document.createElement('div');
     wrap.className = 'help-recent-list';
     const last = readLast();
+    const times = readTimes();
+    const avgOf = (text) => {
+      const arr = (times[text] ?? []).slice(-6);
+      if (arr.length < 2) return '';
+      const gaps = [];
+      for (let i = 1; i < arr.length; i += 1) gaps.push(arr[i] - arr[i - 1]);
+      const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      const min = Math.round(avg / 60000);
+      if (min < 1) return '均不到 1 分钟/次';
+      if (min < 60) return `均 ${min} 分钟/次`;
+      return `均 ${Math.round(min / 60)} 小时/次`;
+    };
     for (const [text, num] of top) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'help-recent-chip help-freq-chip';
       const when = ago(last[text]);
       chip.textContent = when ? `${text} · ${num} · ${when}` : `${text} · ${num}`;
-      chip.title = when ? `上次使用：${when}` : '';
+      const avg = avgOf(text);
+      chip.title = [when ? `上次使用：${when}` : '', avg].filter(Boolean).join(' · ');
       chip.addEventListener('click', () => {
         const row = [...document.querySelectorAll('#helpDialog [data-act]')].find((el) => el.textContent.trim() === text);
         if (row) row.click();
@@ -6861,12 +6910,32 @@ function boot() {
     resetBtn.textContent = num ? `重置统计 · ${num}` : '重置统计';
   };
   syncResetLabel();
+  const exportBtn = document.querySelector('#helpExportTxt');
+  if (exportBtn) {
+    exportBtn.addEventListener('click', () => {
+      const lines = ['ai剪 快捷键小抄', ''];
+      for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
+        const title = sec.querySelector('b')?.textContent ?? '';
+        lines.push(`【${title}】`);
+        for (const row of sec.querySelectorAll('div')) lines.push(`  ${row.textContent.trim()}`);
+        lines.push('');
+      }
+      const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ai剪-快捷键小抄.txt';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      flash('小抄已导出');
+    });
+  }
   const resetBtn = document.querySelector('#helpResetCounts');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
       localStorage.removeItem(countKey);
       localStorage.removeItem(recentKey);
       localStorage.removeItem(lastKey);
+      localStorage.removeItem(timesKey);
       renderFrequent();
       renderRecent();
       syncResetLabel();
@@ -7118,6 +7187,16 @@ function boot() {
           scroller.scrollLeft = Math.max(0, end * state.zoom - (scroller.clientWidth - LABEL_W) * 0.7);
           positionPlayhead();
         }
+      });
+    }
+    if (hit) {
+      item(`在这里切开这条音频（${t.toFixed(2)}s）`, () => {
+        const track = p.tracks.find((x) => (x.clips ?? []).includes(hit));
+        if (!track) return;
+        const right = splitClipAt(track, hit, t, { quiet: true });
+        renderAll();
+        save();
+        flash(right ? `已切在 ${t.toFixed(2)}s` : '播放头不在这条音频的中间，切不了');
       });
     }
     item(`全部关闭自动压低（${ducked.length} 段）`, () => {

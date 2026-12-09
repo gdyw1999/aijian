@@ -836,6 +836,19 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, { t: r.t, file: r.file, url: '/api/export/download?file=' + encodeURIComponent(basename(r.file)) });
     }
 
+    if (req.method === 'POST' && pathname === '/api/projects/locate') {
+      const body = await readBody(req);
+      const id = String(body.id ?? '');
+      if (!id) return sendJson(res, 400, { error: '缺少 id' });
+      let full;
+      try { full = projectPath(id); } catch (e) { return sendJson(res, 400, { error: e.message }); }
+      if (!existsSync(full)) return sendJson(res, 404, { error: '工程文件不见了' });
+      if (body.reveal) {
+        try { spawn('explorer.exe', ['/select,', full], { detached: true, stdio: 'ignore' }).unref(); } catch { /* 打开失败就算了 */ }
+      }
+      return sendJson(res, 200, { path: full, name: basename(full) });
+    }
+
     if (req.method === 'GET' && pathname === '/api/projects/thumb') {
       const id = url.searchParams.get('id') ?? '';
       if (!id) return sendJson(res, 400, { error: '缺少 id' });
