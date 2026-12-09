@@ -872,3 +872,49 @@ button.tl-play:active { transform: scale(.96); }
 /* 素材区：按钮照首页的厚度来 */
 .asset-tabs button { padding: 7px 12px !important; font-size: 12.5px !important; border-radius: 8px !important; }
 .tl-side .ghost.small { min-height: 34px; font-size: 12.5px; border-radius: 8px; }
+
+/* 首页历史项目卡片：加首帧缩略图，和剪辑台里的工程列表一致 */
+.hs-project-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 7px;
+  background: #0c0c12;
+  border: 1px solid #232332;
+  margin-bottom: 2px;
+}
+.hs-project-thumb-none {
+  display: block;
+  background: repeating-linear-gradient(45deg, #17171f, #17171f 6px, #1d1d27 6px, #1d1d27 12px);
+}
+/* 模板广场卡片：圆角/投影跟首页对齐 */
+.tpl-card, .tpl-item, .template-card {
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .22);
+}
+.tpl-card:hover, .tpl-item:hover, .template-card:hover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, .3);
+}
+
+/* 慢放时时间码旁边的小标记 */
+.tl-rate {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 209, 102, .18);
+  border: 1px solid rgba(255, 209, 102, .45);
+  color: #ffd166;
+}
+
+/* 模板广场：圆角和投影跟首页对齐 */
+.hs-market .hs-primary {
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(108, 92, 255, .32);
+}
+.hs-market .hs-primary:hover { box-shadow: 0 16px 34px rgba(108, 92, 255, .42); }
+.hs-market .hs-url { border-radius: 10px; }
+
+/* 时间码别被挤到换行（加了慢放标记以后更容易挤） */
+.tl-transport #tlTime,
+.tl-transport #tlDur { white-space: nowrap; flex: none; }

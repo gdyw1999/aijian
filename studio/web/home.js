@@ -52,7 +52,15 @@ async function hsLoadRecent() {
       card.tabIndex = 0;
       card.setAttribute('role', 'button');
       const when = String(p.updatedAt ?? '').replace('T', ' ').slice(0, 16);
-      card.innerHTML = `<b>${escapeHtml(p.name ?? '未命名')}</b><span>${escapeHtml(when)}</span>${p.templateId ? '<i>模板</i>' : ''}`;
+      card.innerHTML = `
+        <img class="hs-project-thumb" alt="" loading="lazy" src="/api/projects/thumb?id=${encodeURIComponent(p.id)}" />
+        <b>${escapeHtml(p.name ?? '未命名')}</b><span>${escapeHtml(when)}</span>${p.templateId ? '<i>模板</i>' : ''}`;
+      const thumb = card.querySelector('.hs-project-thumb');
+      thumb?.addEventListener('error', () => {
+        const ph = document.createElement('i');
+        ph.className = 'hs-project-thumb hs-project-thumb-none';
+        thumb.replaceWith(ph);
+      });
 
       const del = document.createElement('button');
       del.type = 'button';

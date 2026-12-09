@@ -1653,12 +1653,53 @@ function positionPlayhead() {
 }
 
 function beginScrub(e) {
-  const rect = $('#tlRuler').getBoundingClientRect();
   state.fastPreview = true;
   e.preventDefault?.();
-  const move = (ev) => setTime((ev.clientX - rect.left) / state.zoom);
+  const scroller = $('#tlScroll');
+  let lastX = e.clientX;
+  let raf = null;
+  let alive = true;
+  // 每次都用当前刻度尺位置算时间：滚动以后刻度尺跟着动，指针不动时间也会变
+  const timeAt = (clientX) => {
+    const rect = $('#tlRuler').getBoundingClientRect();
+    return Math.max(0, (clientX - rect.left) / state.zoom);
+  };
+  const move = (ev) => {
+    lastX = ev.clientX;
+    setTime(timeAt(ev.clientX));
+  };
+  // 拖到视口左右边缘附近时，时间线自己缓慢滚动（跟成熟剪辑台一样）
+  // 速度按「每秒推进多少个时间线秒」算，缩放越大像素速度越快，手感一致
+  const EDGE = 60;
+  const SEC_PER_SEC = 2.2;
+  let lastPan = 0;
+  const pan = (ts) => {
+    if (!alive) return;
+    const dt = lastPan ? Math.min(0.05, (ts - lastPan) / 1000) : 0;
+    lastPan = ts;
+    const r = scroller.getBoundingClientRect();
+    let factor = 0;
+    if (lastX <= r.left + EDGE) {
+      factor = -(1 - Math.max(0, (lastX - r.left) / EDGE));
+    } else if (lastX >= r.right - EDGE) {
+      factor = 1 - Math.max(0, (r.right - lastX) / EDGE);
+    }
+    if (factor !== 0 && dt > 0) {
+      const before = scroller.scrollLeft;
+      const px = factor * state.zoom * SEC_PER_SEC * dt;
+      const next = Math.max(0, before + px);
+      if (Math.abs(next - before) >= 0.5) {
+        scroller.scrollLeft = next;
+        setTime(timeAt(lastX));
+      }
+    }
+    raf = requestAnimationFrame(pan);
+  };
+  raf = requestAnimationFrame(pan);
   move(e);
   const up = () => {
+    alive = false;
+    if (raf) cancelAnimationFrame(raf);
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     state.fastPreview = false;
@@ -2856,6 +2897,11 @@ function renderTransport() {
     snapBtn.textContent = state.snap ? `吸附 ${state.snapGrid ? state.snapGrid + 's' : ''}` : '吸附关';
   }
   $('#tlTime').textContent = fmt(state.time);
+  const rateTag = $('#tlRate');
+  if (rateTag) {
+    rateTag.hidden = playRate === 1;
+    if (playRate !== 1) rateTag.textContent = `${playRate}×`;
+  }
   $('#tlDur').textContent = `/ ${fmt(state.project?.duration ?? 0)}`;
   $('#tlPlay').classList.toggle('playing', state.playing);
   $('#tlZoomLabel').textContent = `${Math.round(state.zoom)} px/s`;
@@ -5840,6 +5886,7 @@ function boot() {
         playRate = 0.5;
         if (!state.playing) togglePlay();
         playBtn.classList.add('slow');
+        renderTransport();
         flash('0.5× 慢放（松手恢复）');
       }, 400);
     };
@@ -5848,6 +5895,7 @@ function boot() {
       if (!longPressed) return;
       playRate = 1;
       playBtn.classList.remove('slow');
+      renderTransport();
       swallowClick = true;
       flash('恢复 1×');
       setTimeout(() => { swallowClick = false; }, 80);
