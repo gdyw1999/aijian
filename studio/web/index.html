@@ -399,6 +399,7 @@
       </div>
       <div class="tl-playhead" id="tlPlayhead"></div>
       <div class="tl-corner" id="tlCorner">
+        <button class="tl-health" id="tlHealth" type="button" title="工程体检">体检</button>
         <span class="tl-pos" id="tlPos" title="播放头位置 / 工程总长">0.0 / 0.0s</span>
         <span class="tl-clip-info" id="tlClipInfo" hidden></span>
         <button class="tl-export-chip" id="tlExportChip" type="button" hidden></button>
@@ -477,6 +478,12 @@
       <button type="button" class="ghost small" id="usageReset">清空统计</button>
       <button type="button" class="primary" data-close-usage>知道了</button>
     </footer>
+  </dialog>
+
+  <dialog id="healthDialog" class="health-dialog">
+    <header class="sr-head"><h3>工程体检</h3><button type="button" class="ghost small" data-close-health>关闭</button></header>
+    <div class="health-body" id="healthBody"></div>
+    <footer class="sr-foot"><span class="sr-spacer"></span><button type="button" class="primary" data-close-health>知道了</button></footer>
   </dialog>
 
   <div class="tl-tip" id="tlTip"></div>

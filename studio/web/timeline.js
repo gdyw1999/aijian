@@ -540,6 +540,43 @@ function renderAll() {
   draw();
 }
 
+/** 轨道区“形状”签名：只有它变了才需要重建 DOM（大工程下 357 段重建要 140ms） */
+function trackShapeSig() {
+  const p = state.project;
+  if (!p) return '';
+  let s = `${Math.round(state.zoom * 100)}|${p.duration}|${p.tracks.length}`;
+  for (const t of p.tracks) {
+    s += `|${t.id}:${t.height ?? ''}:${t.locked ? 1 : 0}:${t.muted ? 1 : 0}:${t.solo ? 1 : 0}:${(t.clips ?? []).length}`;
+    for (const c of t.clips ?? []) {
+      s += `,${c.id}:${c.start}:${c.duration}:${c.duck ? 1 : 0}:${c.muted ? 1 : 0}:${(c.label ?? '').slice(0, 24)}:${String(c.text ?? '').slice(0, 24)}`;
+    }
+  }
+  return s;
+}
+
+/** 只刷新选中态：不重建 DOM，大工程下从 140ms 降到 2ms 左右 */
+function refreshSelectionClasses() {
+  const p = state.project;
+  if (!p) return;
+  const selGroup = selectedClip()?.clip?.groupId ?? null;
+  for (const row of document.querySelectorAll('#tlTracks .tl-track')) {
+    const track = p.tracks.find((t) => t.id === row.dataset.trackId);
+    if (!track) continue;
+    const lane = row.querySelector('.tl-lane');
+    if (!lane) continue;
+    for (const el of lane.querySelectorAll('.tl-clip')) {
+      const clip = (track.clips ?? []).find((c) => c.id === el.dataset.clipId);
+      if (!clip) continue;
+      const on = state.selected?.clipId === clip.id;
+      const extra = !on && state.extra.has(clip.id);
+      const grouped = !on && !extra && selGroup && clip.groupId === selGroup;
+      el.classList.toggle('on', on || extra || Boolean(grouped));
+      el.classList.toggle('extra', extra);
+      el.classList.toggle('grouped', Boolean(grouped));
+    }
+  }
+}
+
 function renderRuler() {
   const ruler = $('#tlRuler');
   const p = state.project;
@@ -604,9 +641,17 @@ function pickStep(zoom) {
   return steps.find((s) => s >= target) ?? 300;
 }
 
-function renderTracks() {
+function renderTracks(force = false) {
   const box = $('#tlTracks');
   const p = state.project;
+  if (!force) {
+    const sig = trackShapeSig();
+    if (sig && sig === state._trackSig && box.childElementCount) {
+      refreshSelectionClasses();
+      return;
+    }
+    state._trackSig = sig;
+  }
   box.innerHTML = '';
   for (const track of p.tracks) {
     const row = document.createElement('div');
@@ -1429,9 +1474,24 @@ function openSubsReplace() {
 }
 
 /** 在每个标记处把同轨的片段切开 */
-function splitAtMarkers(mode = 'all') {
+async function splitAtMarkers(mode = 'all') {
   const markers = (state.project.markers ?? []).slice().sort((a, b) => a.t - b.t);
   if (!markers.length) { flash('先加标记（M）'); return; }
+  // 先数一下要切多少段，超过 1 段就确认
+  const planned = mode === 'video' ? state.project.tracks.filter((t) => t.kind === 'video') : state.project.tracks;
+  let willCut = 0;
+  for (const track of planned) {
+    for (const m of markers) {
+      if ((track.clips ?? []).some((c) => m.t > c.start + 0.05 && m.t < c.start + c.duration - 0.05)) willCut += 1;
+    }
+  }
+  if (willCut > 1) {
+    const ok = await window.askConfirm?.(
+      `将在 ${markers.length} 个标记处切开 ${willCut} 段${mode === 'video' ? '（只切视频轨）' : '（含字幕与音频）'}`,
+      { title: '确认批量切分', okText: `切 ${willCut} 刀` },
+    );
+    if (ok === false) return;
+  }
   snapshot();
   let cuts = 0;
   const tracks = mode === 'video' ? state.project.tracks.filter((t) => t.kind === 'video') : state.project.tracks;
@@ -3476,6 +3536,13 @@ function renderTransport() {
   }
   $('#tlPlay').classList.toggle('playing', state.playing);
   $('#tlZoomLabel').textContent = `${Math.round(state.zoom)} px/s`;
+  const healthBtn = $('#tlHealth');
+  if (healthBtn) {
+    const count = healthIssues().length;
+    healthBtn.textContent = count ? `体检 ${count}` : '体检 ✓';
+    healthBtn.classList.toggle('warn', count > 0);
+    healthBtn.title = count ? `发现问题 ${count} 项，点开看` : '工程健康';
+  }
   $('#tlBlade').classList.toggle('on', state.blade);
   $('#tlUndo').disabled = !state.undo.length;
   $('#tlRedo').disabled = !state.redo.length;
@@ -3554,9 +3621,20 @@ function togglePlay() {
 }
 
 // ── 编辑操作 ────────────────────────────────────────
-function deleteSelected(ripple = false) {
+async function deleteSelected(ripple = false) {
   const sel = selectedClip();
   if (!sel) return;
+  // 波纹删除会连带挪动后面的片段，先问一句
+  if (ripple) {
+    const after = (sel.track.clips ?? []).filter((c) => c !== sel.clip && c.start > sel.clip.start - 0.001).length;
+    if (after > 0) {
+      const ok = await window.askConfirm?.(
+        `波纹删除「${sel.clip.label ?? sel.clip.kind}」（${sel.clip.duration.toFixed(2)}s）\n后面 ${after} 段会整体前移 ${sel.clip.duration.toFixed(2)}s`,
+        { title: '确认波纹删除', okText: '删除并前移' },
+      );
+      if (ok === false) return;
+    }
+  }
   snapshot();
   const targets = [{ track: sel.track, clip: sel.clip }];
   if (sel.clip.groupId) {
@@ -6587,6 +6665,33 @@ function markExported(jobId) {
   }
 }
 
+/** 工程体检：返回 [{ text, t }] */
+function healthIssues() {
+  const p = state.project;
+  const out = [];
+  if (!p) return out;
+  for (const track of p.tracks) {
+    const clips = [...(track.clips ?? [])].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < clips.length; i += 1) {
+      const a = clips[i - 1];
+      const b = clips[i];
+      const gap = b.start - (a.start + a.duration);
+      if (gap > 0.5) out.push({ text: `${track.name} 在 ${(a.start + a.duration).toFixed(2)}s 后有 ${gap.toFixed(2)}s 空隙`, t: a.start + a.duration });
+      if (gap < -0.05) out.push({ text: `${track.name} 在 ${b.start.toFixed(2)}s 处重叠 ${(-gap).toFixed(2)}s`, t: b.start });
+    }
+    if (!clips.length) out.push({ text: `空轨：${track.name}`, t: 0 });
+  }
+  const audio = p.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.clips ?? []);
+  const silent = audio.filter((c) => c.muted || (c.volume ?? 1) <= 0.001);
+  for (const c of silent) out.push({ text: `「${c.label ?? '音频'}」被静音（${c.start.toFixed(1)}s 起）`, t: c.start });
+  const texts = p.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
+  for (const c of texts) {
+    const chars = String(c.text ?? '').length;
+    if (chars >= 12 && chars / Math.max(0.4, c.duration) > 11) out.push({ text: `字幕偏快：${String(c.text ?? '').slice(0, 10)}…（${c.start.toFixed(1)}s）`, t: c.start });
+  }
+  return out;
+}
+
 /** 导出前体检：空轨、字幕太快、音频被静音 */
 function preflight() {
   const p = state.project;
@@ -6728,6 +6833,14 @@ async function exportVideo() {
           }
           if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { id: jobId }).catch(() => {});
           markExported(jobId);
+          if (typeof j.duration === 'number' && state.project?.duration) {
+            const diff = j.duration - state.project.duration;
+            if (Math.abs(diff) > 0.3) {
+              flash(`成片 ${j.duration.toFixed(1)}s · 工程 ${state.project.duration.toFixed(1)}s（差 ${diff.toFixed(1)}s，检查一下结尾）`);
+            } else {
+              flash(`导出完成 ${j.duration.toFixed(1)}s（与工程时长相符）`);
+            }
+          }
           if (j.path) {
             navigator.clipboard?.writeText(j.path).then(() => flash('成片路径已复制到剪贴板')).catch(() => {});
             const copyName = $('#tlExportCopyName');
@@ -7219,6 +7332,35 @@ function boot() {
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
+  $('#tlHealth')?.addEventListener('click', () => {
+    const issues = healthIssues();
+    const dlg = document.querySelector('#healthDialog');
+    const body = document.querySelector('#healthBody');
+    if (!dlg || !body) { flash(issues.length ? `工程有 ${issues.length} 项提示` : '工程没问题'); return; }
+    body.innerHTML = '';
+    if (!issues.length) {
+      body.innerHTML = '<p class="hint">没发现问题：没有空隙/重叠，音频音量正常，字幕语速也在范围内。</p>';
+    } else {
+      for (const item of issues) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'health-row';
+        row.textContent = item.text;
+        row.addEventListener('click', () => {
+          setTime(item.t);
+          const scroller = $('#tlScroll');
+          if (scroller) {
+            scroller.scrollLeft = Math.max(0, item.t * state.zoom - (scroller.clientWidth - LABEL_W) * 0.4);
+            positionPlayhead();
+          }
+          dlg.close();
+        });
+        body.append(row);
+      }
+    }
+    dlg.querySelectorAll('[data-close-health]').forEach((b) => { b.onclick = () => dlg.close(); });
+    dlg.showModal();
+  });
   $('#tlExportChip')?.addEventListener('click', () => {
     api('/api/export/reveal', { folder: true }).then(() => flash('已打开导出文件夹')).catch(() => flash('打开文件夹失败'));
   });

@@ -691,11 +691,20 @@ const server = createServer(async (req, res) => {
       const id = url.searchParams.get('id');
       const job = exportJobs.get(id) ?? readJob('export', id);
       if (!job) return sendJson(res, 404, { error: '作业不存在' });
+      let duration = null;
+      if (job.status === 'done' && job.file && existsSync(job.file)) {
+        try {
+          const info = await probeMedia(job.file);
+          if (info?.ok && info.duration) duration = info.duration;
+        } catch { /* 量不到就算了 */ }
+      }
       return sendJson(res, 200, {
         status: job.status, progress: job.progress, t: job.t, error: job.error,
         file: job.file ? `/api/export/file?id=${job.id}` : null,
         // 本地绝对路径：界面用来「复制成片路径」
         path: job.file ?? null,
+        // 成片实际时长（和工程时长对比用）
+        duration,
       });
     }
 

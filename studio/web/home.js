@@ -80,6 +80,40 @@ async function hsLoadRecent() {
       });
       card.append(del);
 
+      // 右键：打开 / 复制路径 / 文件夹里显示
+      card.addEventListener('contextmenu', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        document.querySelector('.hs-menu')?.remove();
+        const menu = document.createElement('div');
+        menu.className = 'hs-menu';
+        const item = (label, fn) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.addEventListener('click', () => { menu.remove(); fn(); });
+          menu.append(b);
+        };
+        item('在时间线打开', () => hsOpenEditor(p.id));
+        item('复制工程路径', async () => {
+          try {
+            const r = await hsApi('/api/projects/locate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: p.id }) });
+            await navigator.clipboard.writeText(r.path);
+            hsToast('工程路径已复制');
+          } catch (err) { hsToast('复制失败：' + err.message); }
+        });
+        item('在文件夹里显示', async () => {
+          try {
+            await hsApi('/api/projects/locate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: p.id, reveal: true }) });
+            hsToast('已在文件夹里定位');
+          } catch (err) { hsToast('打开失败：' + err.message); }
+        });
+        document.body.append(menu);
+        const box = menu.getBoundingClientRect();
+        menu.style.left = Math.min(e.clientX, window.innerWidth - box.width - 8) + 'px';
+        menu.style.top = Math.min(e.clientY, window.innerHeight - box.height - 8) + 'px';
+      });
+
       card.addEventListener('click', () => hsOpenEditor(p.id));
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hsOpenEditor(p.id); }
