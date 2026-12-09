@@ -3597,8 +3597,15 @@ async function drawMiniAudio(bar, p, dur) {
     const x1 = ((c.start + c.duration) / dur) * w;
     const bw = Math.max(1, (x1 - x0) / peaks.length);
     const silent = c.muted || (c.volume ?? 1) <= 0.001;
-    const quiet = !silent && (c.volume ?? 1) < 0.35;
-    ctx.fillStyle = silent ? 'rgba(140, 140, 152, .38)' : quiet ? 'rgba(255, 150, 120, .45)' : 'rgba(62, 207, 142, .5)';
+    const ducked = !silent && Boolean(c.duck);
+    const quiet = !silent && !ducked && (c.volume ?? 1) < 0.35;
+    ctx.fillStyle = silent
+      ? 'rgba(140, 140, 152, .38)'
+      : ducked
+        ? 'rgba(96, 176, 255, .42)'
+        : quiet
+          ? 'rgba(255, 150, 120, .45)'
+          : 'rgba(62, 207, 142, .5)';
     peaks.forEach((v, i) => {
       const bh = Math.max(1, Math.abs(v) * (h - 1));
       ctx.fillRect(Math.round(x0 + i * bw), h - bh, Math.max(1, Math.floor(bw)), bh);
@@ -7025,7 +7032,7 @@ function boot() {
         const t = clamp(((ev.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
         const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
           .find((c) => t >= c.start && t <= c.start + c.duration);
-        if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
+        if (audioHit && !audioHit.duck && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
           snapshot();
           const wasMuted = Boolean(audioHit.muted);
           delete audioHit.muted;
@@ -7064,7 +7071,7 @@ function boot() {
     // 点到被静音 / 音量很低的音频段 → 一键恢复
     const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
       .find((c) => t0 >= c.start && t0 <= c.start + c.duration);
-    if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
+    if (audioHit && !audioHit.duck && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
       snapshot();
       const wasMuted = Boolean(audioHit.muted);
       delete audioHit.muted;
