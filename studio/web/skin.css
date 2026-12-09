@@ -1162,3 +1162,19 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   background: #1c1c28;
   color: #e6e6f2;
 }
+
+/* 帮助面板里可点的行 */
+#helpDialog .help-sec div[data-act] { cursor: pointer; border-radius: 6px; padding: 1px 6px; margin-left: -6px; transition: background .12s, color .12s; }
+#helpDialog .help-sec div[data-act]:hover { background: rgba(124, 108, 255, .16); color: #eae6ff; }
+/* 迷你条音轨波形 */
+.tl-mini-wave {
+  position: absolute;
+  left: 0; bottom: 0;
+  width: 100%;
+  height: 8px;
+  pointer-events: none;
+  opacity: .9;
+}
+/* 已出片标记的「打开」按钮 */
+.mk-row .mk-open { color: #8ef0bd; border-color: rgba(62, 207, 142, .4); background: rgba(62, 207, 142, .12); }
+.mk-row .mk-open:hover { background: rgba(62, 207, 142, .24); border-color: rgba(62, 207, 142, .7); color: #b6ffd9; }

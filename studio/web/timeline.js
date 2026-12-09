@@ -1143,6 +1143,16 @@ async function openSubsReplace() {
     catch (err) { flash(`正则写错了：${err.message}`); return; }
   }
   const matchesIn = (src) => (useRegex ? (src.match(regex) ?? []).length : src.split(find).length - 1);
+  // 先算命中，再让用户确认（预览）
+  const hitList = pool.map((c) => ({ clip: c, count: matchesIn(String(c.text ?? '')) })).filter((x) => x.count > 0);
+  const totalHits = hitList.reduce((sum, x) => sum + x.count, 0);
+  if (!totalHits) { flash('没有匹配的字幕'); return; }
+  const samples = hitList.slice(0, 2).map((x) => `「${String(x.clip.text ?? '').slice(0, 22)}」`);
+  const go = await window.askConfirm?.(
+    `将替换 ${totalHits} 处，涉及 ${hitList.length} 条字幕\n${samples.join('\n')}${hitList.length > 2 ? `\n…还有 ${hitList.length - 2} 条` : ''}`,
+    { title: '确认替换', okText: '替换' },
+  );
+  if (go === false) return;
   let hits = 0;
   snapshot();
   for (const c of pool) {
@@ -3469,7 +3479,52 @@ function renderMinimap() {
     tick.title = `${m.label || fmt(m.t)}`;
     bar.append(tick);
   }
+  drawMiniAudio(bar, p, dur);
+
   bar.title = '整个工程的标记总览 · 点一下跳到那个位置';
+}
+
+const miniWaveCache = new Map();
+let miniWaveSig = '';
+
+/** 迷你条底部的音轨波形概览（粗粒度，走缓存不重复请求） */
+async function drawMiniAudio(bar, p, dur) {
+  const audio = p.tracks.filter((t) => t.kind === 'audio').flatMap((t) => t.clips ?? []);
+  const sig = `${Math.round(dur)}|${audio.length}|${audio.map((c) => `${c.id}:${c.start.toFixed(1)}:${c.duration.toFixed(1)}`).join(',')}`;
+  if (!audio.length) { bar.querySelector('.tl-mini-wave')?.remove(); miniWaveSig = ''; return; }
+  let canvas = bar.querySelector('.tl-mini-wave');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'tl-mini-wave';
+    bar.append(canvas);
+  }
+  const w = Math.max(80, Math.round(bar.clientWidth));
+  const h = 8;
+  if (canvas.width !== w) { canvas.width = w; canvas.height = h; }
+  if (miniWaveSig === sig && canvas.dataset.painted === sig) return;
+  miniWaveSig = sig;
+  for (const c of audio) {
+    const key = `${c.src}|${c.in ?? 0}|${c.duration}|48`;
+    let peaks = miniWaveCache.get(key);
+    if (!peaks) {
+      try {
+        const r = await api(`/api/media/waveform?path=${encodeURIComponent(c.src)}&buckets=48&start=${c.in ?? 0}&duration=${c.duration}`);
+        if (!r.ok || !r.peaks) continue;
+        peaks = r.peaks;
+        miniWaveCache.set(key, peaks);
+      } catch { continue; }
+    }
+    const ctx = canvas.getContext('2d');
+    const x0 = (c.start / dur) * w;
+    const x1 = ((c.start + c.duration) / dur) * w;
+    const bw = Math.max(1, (x1 - x0) / peaks.length);
+    ctx.fillStyle = 'rgba(62, 207, 142, .5)';
+    peaks.forEach((v, i) => {
+      const bh = Math.max(1, Math.abs(v) * (h - 1));
+      ctx.fillRect(Math.round(x0 + i * bw), h - bh, Math.max(1, Math.floor(bw)), bh);
+    });
+  }
+  canvas.dataset.painted = sig;
 }
 
 /** 跳到上一个 / 下一个标记 */
@@ -3571,6 +3626,21 @@ function renderMarkerList() {
         }
       }
     });
+    // 「已出片」标记额外给一个直接打开成片文件夹的按钮
+    if (String(m.label ?? '').startsWith('已出片')) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'mk-del mk-open';
+      open.textContent = '↗';
+      open.title = '打开最近一次成片所在的文件夹';
+      open.addEventListener('click', (e) => {
+        e.stopPropagation();
+        api('/api/export/reveal', { folder: true })
+          .then(() => flash('已打开导出文件夹'))
+          .catch((err) => flash('打开失败：' + err.message));
+      });
+      rowEl.append(open);
+    }
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'mk-del';
@@ -6583,6 +6653,29 @@ function boot() {
   $('#tlZoomFit').addEventListener('click', fitZoom);
   // ? 打开快捷键面板
   document.querySelectorAll('[data-close-help]').forEach((b) => b.addEventListener('click', () => $('#helpDialog')?.close()));
+  // 帮助面板里点一行就执行（边看边试）
+  const helpActs = {
+    play: () => { togglePlay(); },
+    back: () => transportKey('j'),
+    fwd: () => transportKey('l'),
+    home: () => setTime(0),
+    end: () => setTime(state.project?.duration ?? 0),
+    split: () => splitAtPlayhead(),
+    blade: () => { state.blade = !state.blade; renderTransport(); flash(state.blade ? '剃刀开' : '剃刀关'); },
+    marker: () => addMarker(),
+    undo: () => undo(),
+    fit: () => fitZoom(),
+    help: () => {},
+    replace: () => { $('#helpDialog')?.close(); openSubsReplace(); },
+  };
+  document.querySelectorAll('#helpDialog [data-act]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const fn = helpActs[el.dataset.act];
+      if (!fn) return;
+      fn();
+      if (el.dataset.act !== 'help') flash(`试了一下：${el.textContent.trim()}`);
+    });
+  });
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
