@@ -2226,6 +2226,8 @@ function setTime(t) {
   renderTransport();
   draw();
   syncPreviewAudio(state.time, state.playing && playDir > 0);
+  // 字幕工作台开着时，跟着播放头标出当前这条
+  if (document.querySelector('#subDialog')?.open) markSubNow();
 }
 
 function positionPlayhead() {
@@ -6309,9 +6311,31 @@ function renderSubList() {
       renderSubList();
       flash('删掉了一条字幕');
     });
+    row.classList.toggle('now', state.time >= cue.start - 0.001 && state.time < cue.end);
     list.append(row);
   }
   syncSubAll();
+  markSubNow();
+}
+
+/** 播放头一动，就把字幕列表里「当前这条」标出来 */
+function markSubNow() {
+  const rows = document.querySelectorAll('#subList .subs-row');
+  if (!rows.length) return;
+  const tr = textTrack();
+  if (!tr) return;
+  const byId = new Map((tr.clips ?? []).map((c) => [c.id, c]));
+  let hit = null;
+  for (const row of rows) {
+    const clip = byId.get(row.dataset.clipId);
+    const on = Boolean(clip) && state.time >= clip.start - 0.001 && state.time < clip.start + clip.duration;
+    row.classList.toggle('now', on);
+    if (on) hit = row;
+  }
+  // 当前这条滚进可视区（用户自己在列表里拖的时候不要抢）
+  if (hit && !document.querySelector('#subList')?.matches(':hover')) {
+    hit.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function syncSubAll() {
@@ -6320,6 +6344,9 @@ function syncSubAll() {
   if (!all) return;
   all.checked = boxes.length > 0 && boxes.every((b) => b.checked);
   all.indeterminate = !all.checked && boxes.some((b) => b.checked);
+  const picked = boxes.filter((b) => b.checked).length;
+  const count = $('#subCount');
+  if (count) count.textContent = `${boxes.length} 条${picked ? ` · 已选 ${picked}` : ''}`;
 }
 
 /** 勾选了的字幕片段；没勾返回空数组 */

@@ -1414,3 +1414,10 @@ button.tl-health.warn {
   background: rgba(255, 190, 100, .18) !important;
   color: #ffd08a !important;
 }
+
+/* 字幕工作台：播放头所在的那条 */
+.subs-row.now {
+  background: rgba(124, 108, 255, .16) !important;
+  border-color: rgba(124, 108, 255, .5) !important;
+}
+.subs-row.now .t { color: #d6ccff; }

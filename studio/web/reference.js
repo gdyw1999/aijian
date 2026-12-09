@@ -337,3 +337,16 @@ $('#refToChat').addEventListener('click', toChat);
 $('#refScaffold').addEventListener('click', scaffold);
 $('#refPlan')?.addEventListener('click', aiPlan);
 $('#refPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyze(); });
+
+  // 没填路径时「分析 / 直接切进时间线」置灰（以前点了才报错）
+  const syncRefButtons = () => {
+    const has = Boolean(($('#refPath')?.value ?? '').trim());
+    for (const sel of ['#refAnalyze', '#refTimeline2']) {
+      const b = $(sel);
+      if (!b) continue;
+      b.disabled = !has;
+      b.title = has ? '' : '先选一个参考片，或把路径粘进来';
+    }
+  };
+  $('#refPath').addEventListener('input', syncRefButtons);
+  syncRefButtons();
