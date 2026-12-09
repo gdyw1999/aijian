@@ -1029,6 +1029,53 @@ function openClipMenu(e, track, clip) {
   menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
 }
 
+/** 空白处 / 刻度尺右键：加轨道、粘贴、跳片头片尾、加标记 */
+function openTimelineMenu(e, atTime) {
+  closeTrackMenu();
+  const menu = document.createElement('div');
+  menu.className = 'tl-menu';
+  const item = (label, fn, cls = '') => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener('click', () => { closeTrackMenu(); fn(); });
+    menu.append(b);
+    return b;
+  };
+  const sep = () => menu.append(document.createElement('hr'));
+  const seek = () => { if (Number.isFinite(atTime)) setTime(atTime); };
+
+  item('加一条视频轨', () => { seek(); addEmptyTrack('video'); });
+  item('加一条音频轨', () => { seek(); addEmptyTrack('audio'); });
+  item('加一条字幕轨', () => { seek(); addEmptyTrack('text'); });
+  sep();
+  item(clipClipboard?.length ? `粘贴 ${clipClipboard.length} 个片段到播放头` : '粘贴（剪贴板空）', () => { seek(); pasteClipboard({ at: state.time }); });
+  sep();
+  item('跳到片头　Home', () => setTime(0));
+  item('跳到片尾　End', () => setTime(state.project?.duration ?? 0));
+  item('在播放头加标记　M', () => { seek(); addMarker(); });
+  if (state.selected || state.extra.size) {
+    item('取消选择', () => { state.selected = null; state.extra.clear(); renderAll(); });
+  }
+
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
+  menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+}
+
+/** 加一条空轨；视频加在最上面，音频/字幕加在最后 */
+function addEmptyTrack(kind) {
+  snapshot();
+  const count = state.project.tracks.filter((t) => t.kind === kind).length + 1;
+  const track = { id: uid('t'), kind, name: `${trackKindLabel(kind)} ${count}`, clips: [] };
+  const idx = kind === 'video' ? 0 : state.project.tracks.length;
+  state.project.tracks.splice(idx, 0, track);
+  renderAll();
+  save();
+  flash(`加了「${track.name}」`);
+}
+
 // ── 波形 ────────────────────────────────────────────
 const waveCache = new Map();
 
@@ -1410,7 +1457,7 @@ function beginClipDrag(e, track, clip, el) {
     setEdgeFade(factor < -0.05, factor > 0.05);
     if (factor !== 0 && dt > 0) {
       const before = scroller.scrollLeft;
-      panAcc += factor * state.zoom * 2.2 * dt;
+      panAcc += factor * state.zoom * 2.2 * (d.boost ?? 1) * dt;
       const whole = Math.trunc(panAcc);
       if (whole !== 0) {
         panAcc -= whole;
@@ -1544,7 +1591,11 @@ function dragMove(ev) {
   const d = state.dragging;
   if (!d) return;
   if (!d.snapped) { snapshot(); d.snapped = true; }   // 第一次真位移才记撤销
-  if (Number.isFinite(ev.clientX)) { d.lastX = ev.clientX; d.lastY = ev.clientY; }
+  if (Number.isFinite(ev.clientX)) {
+    d.lastX = ev.clientX;
+    d.lastY = ev.clientY;
+    d.boost = ev.shiftKey ? 3 : ev.altKey ? 0.5 : 1;   // Shift 加速、Alt 慢速
+  }
   // 自动滚动会让内容整体平移，位移要算上 scrollLeft 的变化
   const scrollDelta = $('#tlScroll').scrollLeft - (d.scroll0 ?? 0);
   const dt = (ev.clientX - d.x0 + scrollDelta) / state.zoom;
@@ -1695,6 +1746,8 @@ function setEdgeFade(left, right) {
   document.querySelector('#tlEdgeR')?.classList.toggle('on', Boolean(right));
 }
 
+let panBoost = 1;   // 边缘滚动速度档位：Shift ×3、Alt ×0.5
+
 function beginScrub(e) {
   state.fastPreview = true;
   e.preventDefault?.();
@@ -1709,6 +1762,7 @@ function beginScrub(e) {
   };
   const move = (ev) => {
     lastX = ev.clientX;
+    panBoost = ev.shiftKey ? 3 : ev.altKey ? 0.5 : 1;   // Shift 加速、Alt 慢速
     setTime(timeAt(ev.clientX));
   };
   // 拖到视口左右边缘附近时，时间线自己缓慢滚动（跟成熟剪辑台一样）
@@ -1731,7 +1785,7 @@ function beginScrub(e) {
     setEdgeFade(factor < -0.05, factor > 0.05);
     if (factor !== 0 && dt > 0) {
       const before = scroller.scrollLeft;
-      panAcc += factor * state.zoom * SEC_PER_SEC * dt;
+      panAcc += factor * state.zoom * SEC_PER_SEC * panBoost * dt;
       const whole = Math.trunc(panAcc);
       if (whole !== 0) {
         panAcc -= whole;
@@ -2948,7 +3002,10 @@ function renderTransport() {
   }
   $('#tlTime').textContent = fmt(state.time);
   const posTag = $('#tlPos');
-  if (posTag) posTag.textContent = `${state.time.toFixed(1)} / ${(state.project?.duration ?? 0).toFixed(1)}s`;
+  if (posTag) {
+    const fps = state.project?.fps ?? 30;
+    posTag.textContent = `${state.time.toFixed(1)} / ${(state.project?.duration ?? 0).toFixed(1)}s · f${Math.round(state.time * fps)}`;
+  }
   const rateTag = $('#tlRate');
   if (rateTag) {
     rateTag.hidden = playRate === 1;
@@ -5980,11 +6037,27 @@ function boot() {
       window.addEventListener('pointerup', up);
     });
     scroll?.addEventListener('wheel', (e) => {
-      if (!e.shiftKey) return;
+      // 触控板横向滑动用 deltaX；Shift+滚轮也横向
+      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+      if (!dx) return;
       e.preventDefault();
-      scroll.scrollLeft += e.deltaY;
+      scroll.scrollLeft += dx;
     }, { passive: false });
   }
+  // 时间线空白处右键：加轨道 / 粘贴 / 跳片头片尾 / 加标记
+  $('#tlTracks')?.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.tl-clip')) return;   // 片段有自己的菜单
+    const lane = e.target.closest('.tl-lane');
+    if (!lane && !e.target.closest('.tl-track')) return;
+    e.preventDefault();
+    const rect = lane?.getBoundingClientRect();
+    openTimelineMenu(e, rect ? Math.max(0, (e.clientX - rect.left) / state.zoom) : null);
+  });
+  $('#tlRuler')?.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const rect = $('#tlRuler').getBoundingClientRect();
+    openTimelineMenu(e, Math.max(0, (e.clientX - rect.left) / state.zoom));
+  });
   $('#tlTime')?.addEventListener('dblclick', () => setTime(0));
   $('#tlDur')?.addEventListener('dblclick', () => setTime(state.project?.duration ?? 0));
   $('#tlDelete').addEventListener('click', () => deleteSelected(false));
