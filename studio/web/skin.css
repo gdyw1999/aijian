@@ -1020,3 +1020,33 @@ button.tl-play { flex: 0 0 34px; }
   cursor: pointer;
 }
 .mk-head .mk-add:hover { background: rgba(124, 108, 255, .3); border-color: rgba(124, 108, 255, .8); }
+
+/* 时间线顶上的迷你刻度条：全片标记 + 当前视口 */
+.tl-minimap {
+  position: relative;
+  height: 10px;
+  flex: none;
+  background: #08080c;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+}
+.tl-mini-view {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(124, 108, 255, .16);
+  border-left: 1px solid rgba(124, 108, 255, .45);
+  border-right: 1px solid rgba(124, 108, 255, .45);
+}
+.tl-mini-mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warn);
+  opacity: .9;
+}
+.tl-minimap:hover .tl-mini-view { background: rgba(124, 108, 255, .26); }

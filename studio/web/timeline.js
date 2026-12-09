@@ -475,6 +475,7 @@ function growDuration() {
 // ── 渲染 ────────────────────────────────────────────
 function renderAll() {
   renderRuler();
+  renderMinimap();
   renderMarkerList();
   renderTracks();
   renderTransport();
@@ -1091,7 +1092,8 @@ function openTimelineMenu(e, atTime) {
   item('跳到片头　Home', () => setTime(0));
   item('跳到片尾　End', () => setTime(state.project?.duration ?? 0));
   item('在播放头加标记　M', () => { seek(); addMarker(); });
-  item(`按标记切分（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers());
+  item(`按标记切分·全部轨（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers('all'));
+  item(`按标记切分·只切视频（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers('video'));
   if (state.selected || state.extra.size) {
     item('取消选择', () => { state.selected = null; state.extra.clear(); renderAll(); });
   }
@@ -1103,15 +1105,16 @@ function openTimelineMenu(e, atTime) {
 }
 
 /** 在每个标记处把同轨的片段切开 */
-function splitAtMarkers() {
+function splitAtMarkers(mode = 'all') {
   const markers = (state.project.markers ?? []).slice().sort((a, b) => a.t - b.t);
   if (!markers.length) { flash('先加标记（M）'); return; }
   snapshot();
   let cuts = 0;
-  for (const track of state.project.tracks) {
+  const tracks = mode === 'video' ? state.project.tracks.filter((t) => t.kind === 'video') : state.project.tracks;
+  for (const track of tracks) {
     for (const m of markers) {
       const clip = track.clips.find((c) => m.t > c.start + 0.05 && m.t < c.start + c.duration - 0.05);
-      if (clip) { splitClipAt(track, clip, m.t); cuts += 1; }
+      if (clip) { splitClipAt(track, clip, m.t, { quiet: true }); cuts += 1; }
     }
   }
   renderAll();
@@ -3238,9 +3241,9 @@ function deleteSelected(ripple = false) {
   save();
 }
 
-function splitClipAt(track, clip, t) {
-  if (t <= clip.start + 0.05 || t >= clip.start + clip.duration - 0.05) return;
-  snapshot();
+function splitClipAt(track, clip, t, opts = {}) {
+  if (t <= clip.start + 0.05 || t >= clip.start + clip.duration - 0.05) return null;
+  if (!opts.quiet) snapshot();
   const leftDur = t - clip.start;
   const right = {
     ...clip,
@@ -3253,8 +3256,11 @@ function splitClipAt(track, clip, t) {
   track.clips.push(right);
   track.clips.sort((a, b) => a.start - b.start);
   state.selected = { trackId: track.id, clipId: right.id };
-  renderAll();
-  save();
+  if (!opts.quiet) {
+    renderAll();
+    save();
+  }
+  return right;
 }
 
 function splitAtPlayhead() {
@@ -3327,6 +3333,56 @@ function fitZoom() {
   flash(`适配窗口：${Math.round(state.zoom)} px/s`);
 }
 
+/** 时间线顶上的迷你刻度条：全片标记 + 当前视口范围 */
+function renderMinimap() {
+  const bar = $('#tlMinimap');
+  if (!bar) return;
+  const p = state.project;
+  bar.innerHTML = '';
+  if (!p) return;
+  const dur = Math.max(0.001, p.duration);
+  const contentW = Math.max(1, dur * state.zoom);
+  const scroller = $('#tlScroll');
+  const viewW = Math.max(0, (scroller?.clientWidth ?? 0) - LABEL_W);
+  const scroll = scroller?.scrollLeft ?? 0;
+
+  const win = document.createElement('i');
+  win.className = 'tl-mini-view';
+  win.style.left = `${Math.max(0, (scroll / contentW) * 100)}%`;
+  win.style.width = `${Math.min(100, (viewW / contentW) * 100)}%`;
+  bar.append(win);
+
+  for (const m of p.markers ?? []) {
+    const tick = document.createElement('i');
+    tick.className = 'tl-mini-mark';
+    tick.style.left = `${(m.t / dur) * 100}%`;
+    tick.title = `${m.label || fmt(m.t)}`;
+    bar.append(tick);
+  }
+  bar.title = '整个工程的标记总览 · 点一下跳到那个位置';
+}
+
+/** 跳到上一个 / 下一个标记 */
+function jumpToMarker(dir) {
+  const list = (state.project?.markers ?? []).slice().sort((a, b) => a.t - b.t);
+  if (!list.length) { flash('还没有标记（按 M 加一个）'); return; }
+  const t = state.time;
+  const target = dir < 0
+    ? [...list].reverse().find((m) => m.t < t - 0.01)
+    : list.find((m) => m.t > t + 0.01);
+  if (!target) { flash(dir < 0 ? '前面没有标记了' : '后面没有标记了'); return; }
+  setTime(target.t);
+  const scroller = $('#tlScroll');
+  if (scroller) {
+    const x = LABEL_W + target.t * state.zoom - scroller.scrollLeft;
+    if (x > scroller.clientWidth - 60 || x < LABEL_W + 20) {
+      scroller.scrollLeft = Math.max(0, target.t * state.zoom - scroller.clientWidth * 0.4);
+      positionPlayhead();
+    }
+  }
+  flash(`跳到标记 ${fmt(target.t)}`);
+}
+
 /** 属性面板顶部的标记列表：点时间跳过去，点 × 删掉 */
 function renderMarkerList() {
   const box = $('#tlMarkerList');
@@ -3345,7 +3401,29 @@ function renderMarkerList() {
   add.textContent = '+';
   add.title = '在播放头加一个标记（M）';
   add.addEventListener('click', (e) => { e.stopPropagation(); addMarker(); });
-  head.append(add);
+  const jumpBtn = (label, title, dir) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mk-add mk-jump';
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', (e) => { e.stopPropagation(); jumpToMarker(dir); });
+    return b;
+  };
+  const sortBtn = document.createElement('button');
+  sortBtn.type = 'button';
+  sortBtn.className = 'mk-add mk-jump';
+  sortBtn.textContent = '⇅';
+  sortBtn.title = '按时间排序';
+  sortBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    snapshot();
+    state.project.markers = (state.project.markers ?? []).slice().sort((a, b) => a.t - b.t);
+    renderAll();
+    save();
+    flash('标记已按时间排序');
+  });
+  head.append(jumpBtn('◀', '上一个标记', -1), jumpBtn('▶', '下一个标记', 1), sortBtn, add);
   box.append(head);
   for (const m of markers) {
     const rowEl = document.createElement('div');
@@ -6421,7 +6499,21 @@ function boot() {
   $('#tlRuler').addEventListener('pointerdown', beginScrub);
   // 整条播放头竖线都能拖，不用非得抓标尺
   $('#tlPlayhead')?.addEventListener('pointerdown', beginScrub);
-  $('#tlScroll').addEventListener('scroll', positionPlayhead);
+  $('#tlScroll').addEventListener('scroll', () => { positionPlayhead(); renderMinimap(); });
+  // 迷你刻度条：点哪儿跳哪儿
+  $('#tlMinimap')?.addEventListener('pointerdown', (e) => {
+    const p = state.project;
+    if (!p) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t = clamp(((e.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
+    setTime(t);
+    const scroller = $('#tlScroll');
+    if (scroller) {
+      const viewW = scroller.clientWidth - LABEL_W;
+      scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.35);
+      positionPlayhead();
+    }
+  });
 
   window.addEventListener('keydown', (e) => {
     if (e.target.matches('input, textarea')) return;
