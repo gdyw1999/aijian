@@ -488,6 +488,16 @@ textarea:focus {
 }
 .export-extra label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .export-extra input[type="checkbox"] { accent-color: var(--accent); }
+.export-autoopen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.export-autoopen input { accent-color: var(--accent); }
 
 /* 导出前体检 */
 .export-check { margin: 12px 0 4px; max-height: 220px; overflow: auto; }
@@ -674,6 +684,15 @@ button.export-check-row.error { color: #ffb4b4; }
 /* ── 属性/检查器面板：分组留白 + 字段对齐 ── */
 .tl-inspector .panel-body { padding: 14px 16px !important; }
 .insp-row { gap: 6px !important; margin-bottom: 10px !important; }
+.insp-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+.insp-inline input[type="checkbox"] { accent-color: var(--accent); }
 .insp-row > span, .insp-row > label {
   font-size: 11px !important;
   color: var(--ink-faint) !important;

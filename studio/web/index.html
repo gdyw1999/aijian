@@ -401,6 +401,7 @@
       <div class="bar"><i id="tlExportFill"></i></div>
       <span class="hint" id="tlExportText">导出中…</span>
       <a id="tlExportLink" class="ghost small" href="#" hidden download>下载成片</a>
+      <button id="tlExportReveal" class="ghost small" type="button" hidden>打开文件夹</button>
       <button id="tlExportPause" class="ghost small" type="button" hidden>暂停排队</button>
       <button id="tlExportCancel" class="ghost small" type="button" hidden>取消</button>
     </div>
@@ -535,6 +536,7 @@
     <label><input type="checkbox" class="exv" value="4:5" /> 4:5</label>
     <span class="hint">勾了就排队一起出，出完逐个给下载链接</span>
   </div>
+  <label class="export-autoopen"><input type="checkbox" id="exAutoOpen" /> 出完自动打开文件夹</label>
     <div class="export-check" id="exCheck"></div>
     <div class="hs-dialog-foot">
       <button class="ghost" id="exCancel">取消</button>

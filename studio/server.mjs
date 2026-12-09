@@ -1,5 +1,6 @@
 import * as P from './lib/paths.mjs';
 import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { existsSync, createReadStream, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, normalize } from 'node:path';
@@ -612,6 +613,30 @@ const server = createServer(async (req, res) => {
       const id = body.id ?? body.batchId;
       if (!id) return sendJson(res, 400, { error: '缺少 id' });
       return sendJson(res, 200, { ok: cancelBatch(id) });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/export/reveal') {
+      const body = await readBody(req);
+      const id = body.id ?? null;
+      let full = null;
+      if (id) {
+        const job = exportJobs.get(id) ?? readJob('export', id);
+        if (job?.file && existsSync(job.file)) full = job.file;
+      }
+      if (!full) {
+        const name = String(body.file ?? '');
+        if (/^[\w\-.]+\.(mp4|png)$/.test(name)) {
+          const cand = join(EXPORT_ROOT, name);
+          if (existsSync(cand)) full = cand;
+        }
+      }
+      if (!full) return sendJson(res, 404, { error: '找不到这个文件' });
+      try {
+        spawn('explorer.exe', ['/select,', full], { detached: true, windowsHide: false }).unref();
+      } catch (e) {
+        return sendJson(res, 500, { error: e.message });
+      }
+      return sendJson(res, 200, { ok: true, path: full });
     }
 
     if (req.method === 'POST' && pathname === '/api/export/cancel') {

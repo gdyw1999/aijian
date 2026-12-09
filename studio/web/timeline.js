@@ -3035,7 +3035,7 @@ function buildKeyCurve(clip) {
   const head = document.createElement('div');
   head.className = 'key-curve-head';
   const label = document.createElement('span');
-  label.textContent = '曲线（拖动圆点）';
+  label.textContent = '曲线（拖圆点；Shift 拖框选）';
   const sel = document.createElement('select');
   for (const [id, cfg] of Object.entries(KEY_CHANNELS)) {
     if (id === 'volume' && clip.kind === 'text') continue;   // 字幕没有声音
@@ -3050,7 +3050,11 @@ function buildKeyCurve(clip) {
     keyChannel = sel.value;
     renderInspector();
   });
-  head.append(label, sel);
+  const delBtn = document.createElement('button');
+  delBtn.className = 'ghost tiny';
+  delBtn.hidden = true;
+  delBtn.textContent = '删除选中';
+  head.append(label, sel, delBtn);
 
   const cv = document.createElement('canvas');
   cv.className = 'key-canvas';
@@ -3063,6 +3067,27 @@ function buildKeyCurve(clip) {
   const W = 236;
   const H = 116;
   const PAD = 10;
+  const picked = new Set();     // 框选中的点
+  let boxRect = null;           // 正在拉的选框
+  const updateDelBtn = () => {
+    delBtn.hidden = picked.size === 0;
+    delBtn.textContent = `删除选中（${picked.size}）`;
+  };
+  delBtn.addEventListener('click', () => {
+    if (!picked.size) return;
+    snapshot();
+    const arr = keysWrite();
+    for (const k of [...picked]) {
+      const i = arr.indexOf(k);
+      if (i >= 0) arr.splice(i, 1);
+    }
+    if (keyChannel === 'volume' && !arr.length) delete clip.volumeKeys;
+    const count = picked.size;
+    picked.clear();
+    renderAll();
+    save();
+    flash(`删了 ${count} 个点`);
+  });
   // 音量通道的数据在 volumeKeys 里（v 字段），其余在 keys 里
   const keysRead = () => (keyChannel === 'volume' ? (clip.volumeKeys ?? []) : (clip.keys ?? []));
   const keysWrite = () => (keyChannel === 'volume'
@@ -3121,18 +3146,28 @@ function buildKeyCurve(clip) {
       for (const k of pts) {
         const x = xOf(k.t);
         const y = yOf(keyCurveValue(k, keyChannel));
+        const on = picked.has(k);
         g.beginPath();
-        g.arc(x, y, 3.4, 0, Math.PI * 2);
-        g.fillStyle = '#0d0d13';
+        g.arc(x, y, on ? 4.4 : 3.4, 0, Math.PI * 2);
+        g.fillStyle = on ? 'rgba(255,209,102,.9)' : '#0d0d13';
         g.fill();
-        g.strokeStyle = '#7cf0c0';
-        g.lineWidth = 1.6;
+        g.strokeStyle = on ? '#ffd166' : '#7cf0c0';
+        g.lineWidth = on ? 2 : 1.6;
         g.stroke();
       }
     } else {
       g.fillStyle = 'rgba(255,255,255,.35)';
       g.font = '10px system-ui, sans-serif';
       g.fillText(keyChannel === 'volume' ? '双击空白处加一个音量点' : '双击空白处加一个关键帧', PAD + 2, H / 2);
+    }
+    if (boxRect) {
+      g.fillStyle = 'rgba(124,108,255,.16)';
+      g.fillRect(boxRect.x, boxRect.y, boxRect.w, boxRect.h);
+      g.strokeStyle = 'rgba(160,148,255,.9)';
+      g.setLineDash([4, 3]);
+      g.lineWidth = 1;
+      g.strokeRect(boxRect.x, boxRect.y, boxRect.w, boxRect.h);
+      g.setLineDash([]);
     }
     // 当前值
     const cur = keyChannel === 'volume'
@@ -3160,6 +3195,37 @@ function buildKeyCurve(clip) {
     const p = ptOf(ev);
     const hit = nearKey(p.x, p.y);
     if (!hit) {
+      if (ev.shiftKey) {
+        const x0 = p.x;
+        const y0 = p.y;
+        boxRect = { x: x0, y: y0, w: 0, h: 0 };
+        const move = (e2) => {
+          const q = ptOf(e2);
+          boxRect = { x: Math.min(x0, q.x), y: Math.min(y0, q.y), w: Math.abs(q.x - x0), h: Math.abs(q.y - y0) };
+          paint();
+        };
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          const r = boxRect;
+          boxRect = null;
+          picked.clear();
+          if (r && (r.w > 4 || r.h > 4)) {
+            for (const k of keysRead()) {
+              const kx = xOf(k.t);
+              const ky = yOf(keyCurveValue(k, keyChannel));
+              if (kx >= r.x && kx <= r.x + r.w && ky >= r.y && ky <= r.y + r.h) picked.add(k);
+            }
+            flash(picked.size ? `框选中 ${picked.size} 个点，点「删除选中」删掉` : '框里没有点');
+          }
+          updateDelBtn();
+          paint();
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        paint();
+        return;
+      }
       setTime(clip.start + tOf(p.x));
       return;
     }
@@ -3454,6 +3520,12 @@ function renderInspector() {
       const crop = f.crop ?? { x: 0, y: 0, w: 1, h: 1 };
       const setCrop = (key, v) => {
         const next = { ...crop, [key]: clamp(v, 0, 1) };
+        // 锁定比例：改宽时高按原来的宽高比跟着变（反之亦然）
+        if (localStorage.getItem('aijian.cropLock') === '1' && (key === 'w' || key === 'h') && crop.w > 0.001 && crop.h > 0.001) {
+          const ratio = crop.h / crop.w;
+          if (key === 'w') next.h = clamp(next.w * ratio, 0.02, Math.max(0.02, 1 - next.y));
+          else next.w = clamp(next.h / ratio, 0.02, Math.max(0.02, 1 - next.x));
+        }
         next.w = clamp(next.w, 0.05, Math.max(0.05, 1 - next.x));
         next.h = clamp(next.h, 0.05, Math.max(0.05, 1 - next.y));
         snapshot();
@@ -3465,6 +3537,19 @@ function renderInspector() {
       };
       row('裁切左', num(crop.x, (v) => setCrop('x', v), { min: 0, max: 0.95, step: 0.01 }));
       row('裁切上', num(crop.y, (v) => setCrop('y', v), { min: 0, max: 0.95, step: 0.01 }));
+      {
+        const lockBox = document.createElement('input');
+        lockBox.type = 'checkbox';
+        lockBox.checked = localStorage.getItem('aijian.cropLock') === '1';
+        lockBox.addEventListener('change', () => {
+          localStorage.setItem('aijian.cropLock', lockBox.checked ? '1' : '0');
+          flash(lockBox.checked ? '裁切比例已锁定（改宽高互相跟着变）' : '裁切比例解锁');
+        });
+        const lockLabel = document.createElement('label');
+        lockLabel.className = 'insp-inline';
+        lockLabel.append(lockBox, document.createTextNode('锁定比例'));
+        row('裁切', lockLabel);
+      }
       row('裁切宽', num(crop.w, (v) => setCrop('w', v), { min: 0.05, max: 1, step: 0.01 }));
       row('裁切高', num(crop.h, (v) => setCrop('h', v), { min: 0.05, max: 1, step: 0.01 }));
       if (f.crop) {
@@ -4329,11 +4414,13 @@ async function batchExport(variants) {
   const text = $('#tlExportText');
   const cancelBtn = $('#tlExportCancel');
   const pauseBtn = $('#tlExportPause');
+  const revealBtn = $('#tlExportReveal');
   let batchId = null;
   let paused = false;
   if (!Array.isArray(variants) || !variants.length) return;
   if (out) out.innerHTML = '<div class="row"><span>排队中…</span><span></span></div>';
   if (bar) bar.hidden = false;
+  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; }
   if (fill) fill.style.width = '0%';
   if (text) text.textContent = `多版本导出（${variants.length} 版）…`;
   if (cancelBtn) {
@@ -4401,6 +4488,14 @@ async function batchExport(variants) {
           text.textContent = st.status === 'done'
             ? `多版本导出完成（${st.variants.length} 版）`
             : st.status === 'cancelled' ? '多版本导出已取消' : '部分版本失败';
+        }
+        const finished = st.variants.find((v) => v.status === 'done' && v.file);
+        if (finished && revealBtn) {
+          const name = decodeURIComponent(String(finished.file).split('file=')[1] ?? '');
+          revealBtn.hidden = false;
+          revealBtn.onclick = () => api('/api/export/reveal', { file: name })
+            .catch((e) => flash('打开文件夹失败：' + e.message));
+          if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { file: name }).catch(() => {});
         }
         if (st.status === 'done') flash(`多版本导出完成：${st.variants.length} 版`);
         else if (st.status === 'cancelled') flash('多版本导出已取消');
@@ -4751,15 +4846,38 @@ async function openLibrary() {
   renderLibList();
 }
 
+const LIB_RECENT_KEY = 'aijian.libRecent';
+
+function libRecentList() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LIB_RECENT_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((x) => x && x.id) : [];
+  } catch { return []; }
+}
+
+function pushLibRecent(item) {
+  if (!item?.id) return;
+  const list = libRecentList().filter((x) => x.id !== item.id);
+  list.unshift({ id: item.id, name: item.name, cat: item.cat, at: Date.now() });
+  localStorage.setItem(LIB_RECENT_KEY, JSON.stringify(list.slice(0, 24)));
+  // 素材库开着的时候立刻把「最近」标签刷出来
+  const panel = document.querySelector('#libPanel');
+  if (panel && !panel.hidden) renderLibTabs();
+}
+
 function renderLibTabs() {
   const box = $('#libTabs');
   if (!box) return;
   box.innerHTML = '';
   const counts = state.library?.counts ?? {};
-  for (const cat of ['all', 'music', 'sfx', 'sticker', 'lut']) {
+  const recent = libRecentList();
+  for (const cat of ['recent', 'all', 'music', 'sfx', 'sticker', 'lut']) {
+    if (cat === 'recent' && !recent.length) continue;
     const b = document.createElement('button');
     b.className = 'lib-tab' + (state.libCat === cat ? ' on' : '');
-    b.textContent = cat === 'all' ? '全部' : `${LIB_LABELS[cat]} ${counts[cat] ?? 0}`;
+    b.textContent = cat === 'all' ? '全部'
+      : cat === 'recent' ? `最近 ${recent.length}`
+        : `${LIB_LABELS[cat]} ${counts[cat] ?? 0}`;
     b.addEventListener('click', () => {
       state.libCat = cat;
       renderLibTabs();
@@ -4848,11 +4966,16 @@ function renderLibList(reset = false) {
   const box = $('#libList');
   if (!box) return;
   const q = ($('#libSearch')?.value ?? '').trim().toLowerCase();
+  const recent = libRecentList();
+  const recentOrder = new Map(recent.map((r, i) => [r.id, i]));
   const items = (state.library?.items ?? []).filter((it) => {
-    if (state.libCat !== 'all' && it.cat !== state.libCat) return false;
+    if (state.libCat === 'recent') {
+      if (!recentOrder.has(it.id)) return false;
+    } else if (state.libCat !== 'all' && it.cat !== state.libCat) return false;
     if (!q) return true;
     return `${it.name} ${it.nameEn} ${(it.tags ?? []).join(' ')}`.toLowerCase().includes(q);
   });
+  if (state.libCat === 'recent') items.sort((a, b) => (recentOrder.get(a.id) ?? 99) - (recentOrder.get(b.id) ?? 99));
   box.innerHTML = '';
   if (!items.length) {
     box.innerHTML = '<p class="hint">没有匹配的素材</p>';
@@ -4910,6 +5033,7 @@ function attachLibWave(card, item, thumb) {
 /** 音乐/音效 → 音频轨，落在播放头 */
 function addLibraryAudio(item) {
   if (!state.project) return;
+  pushLibRecent(item);
   snapshot();
   let track = state.project.tracks.find((t) => t.kind === 'audio');
   if (!track) {
@@ -4941,6 +5065,7 @@ function addLibraryAudio(item) {
 /** 贴纸 → 视频轨上的图片片段 */
 function addLibrarySticker(item) {
   if (!state.project) return;
+  pushLibRecent(item);
   snapshot();
   let track = state.project.tracks.find((t) => t.kind === 'video');
   if (!track) {
@@ -5464,9 +5589,11 @@ async function exportVideo() {
   const fill = $('#tlExportFill');
   const text = $('#tlExportText');
   const link = $('#tlExportLink');
+  const revealBtn = $('#tlExportReveal');
   const cancelBtn = $('#tlExportCancel');
   bar.hidden = false;
   link.hidden = true;
+  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; }
   fill.style.width = '0%';
   text.textContent = '导出中…';
   let jobId = null;
@@ -5502,6 +5629,12 @@ async function exportVideo() {
         if (j.status === 'done' && j.file) {
           link.href = j.file;
           link.hidden = false;
+          if (revealBtn) {
+            revealBtn.hidden = false;
+            revealBtn.onclick = () => api('/api/export/reveal', { id: jobId })
+              .catch((e) => flash('打开文件夹失败：' + e.message));
+          }
+          if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { id: jobId }).catch(() => {});
         }
         break;
       }
@@ -5632,6 +5765,12 @@ function boot() {
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
   $('#tlExport').addEventListener('click', openExportDialog);
+  // 「出完自动打开文件夹」记在本地，下次打开还是上次的选择
+  const autoOpen = $('#exAutoOpen');
+  if (autoOpen) {
+    autoOpen.checked = localStorage.getItem('aijian.autoOpen') === '1';
+    autoOpen.addEventListener('change', () => localStorage.setItem('aijian.autoOpen', autoOpen.checked ? '1' : '0'));
+  }
   $('#exCancel')?.addEventListener('click', () => $('#exportDialog').close());
   $('#exStart')?.addEventListener('click', () => {
     snapshot();
