@@ -947,3 +947,15 @@ button.tl-play:active { transform: scale(.96); }
 }
 /* 播放键别再被挤成 0 宽 */
 button.tl-play { flex: 0 0 34px; }
+
+/* 标记点：2px 的线太难点，给 9px 的命中区，并盖在播放头抓手上面（否则新建的标记正好被播放头挡住） */
+.tl-marker {
+  width: 9px !important;
+  margin-left: -4px;
+  z-index: 8;
+  background: linear-gradient(to right, transparent 3px, var(--warn) 3px, var(--warn) 5px, transparent 5px) !important;
+}
+.tl-marker::after { left: 0; right: 0; margin: auto; }
+
+/* 缩放读数别折成两行（工具条窄的时候） */
+#tlZoomLabel { white-space: nowrap; }

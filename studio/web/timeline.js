@@ -502,8 +502,39 @@ function renderRuler() {
     const el = document.createElement('div');
     el.className = 'tl-marker';
     el.style.left = `${m.t * state.zoom}px`;
-    el.title = m.label || fmt(m.t);
+    el.title = `${m.label || fmt(m.t)} · 拖动可改时间`;
     el.addEventListener('dblclick', () => { setTime(m.t); });
+    // 拖动标记改时间（不触发刻度尺的 scrub）
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      snapshot();
+      let moved = false;
+      const timeAt = (clientX) => {
+        const rect = $('#tlRuler').getBoundingClientRect();
+        return clamp((clientX - rect.left) / state.zoom, 0, p.duration);
+      };
+      const move = (ev) => {
+        m.t = timeAt(ev.clientX);
+        el.style.left = `${m.t * state.zoom}px`;
+        el.title = `${fmt(m.t)}（松开生效）`;
+        moved = true;
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        if (!moved) return;
+        m.t = Math.round(m.t * 100) / 100;
+        m.label = fmt(m.t);
+        p.markers.sort((a, b) => a.t - b.t);
+        renderAll();
+        save();
+        flash(`标记挪到 ${fmt(m.t)}`);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
     ruler.append(el);
   }
 }
@@ -1011,6 +1042,9 @@ function openClipMenu(e, track, clip) {
   item('粘贴到播放头　Ctrl+V', () => pasteClipboard());
   item('复制一份　Ctrl+D', () => duplicateSelection());
   sep();
+  item(`起点对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('start'));
+  item(`结尾对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('end'));
+  sep();
   item(`加溶解转场（${count} 段）`, () => batchTransition());
   item(`淡入淡出 0.3s（${count} 段）`, () => batchFade());
   sep();
@@ -1074,6 +1108,21 @@ function addEmptyTrack(kind) {
   renderAll();
   save();
   flash(`加了「${track.name}」`);
+}
+
+/** 把选中片段的起点/结尾对齐到播放头 */
+function alignSelectionToPlayhead(anchor) {
+  const items = selectionClips();
+  if (!items.length) { flash('先选一个片段'); return; }
+  const t = Math.max(0, state.time);
+  snapshot();
+  for (const { clip } of items) {
+    const start = anchor === 'end' ? Math.max(0, t - clip.duration) : t;
+    clip.start = Math.round(start * 100) / 100;
+  }
+  renderAll();
+  save();
+  flash(`${items.length} 段${anchor === 'end' ? '结尾' : '起点'}对齐到 ${t.toFixed(2)}s`);
 }
 
 // ── 波形 ────────────────────────────────────────────
@@ -3036,6 +3085,19 @@ function loop(ts) {
   let t = state.time + dt * playRate;
   if (t >= state.project.duration) t = 0;
   setTime(t);
+  // 播放头跑出视口就跟着滚，长片预览不用手动拖
+  const scroller = $('#tlScroll');
+  if (scroller) {
+    const viewW = scroller.clientWidth;
+    const headX = LABEL_W + t * state.zoom - scroller.scrollLeft;
+    if (headX > viewW - 90) {
+      scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.25);
+      positionPlayhead();
+    } else if (headX < LABEL_W + 70) {
+      scroller.scrollLeft = Math.max(0, t * state.zoom - viewW * 0.25);
+      positionPlayhead();
+    }
+  }
   rafId = requestAnimationFrame(loop);
 }
 
@@ -3157,6 +3219,20 @@ function addMarker() {
   p.markers.sort((a, b) => a.t - b.t);
   renderRuler();
   save();
+}
+
+/** 把整片缩放到刚好铺满视口 */
+function fitZoom() {
+  const scroller = $('#tlScroll');
+  const dur = state.project?.duration ?? 0;
+  const w = (scroller?.clientWidth ?? 0) - LABEL_W - 24;
+  if (!dur || w < 40) return;
+  // 适配可以比常规最小缩放更小，不然长片永远铺不满
+  state.zoom = clamp(w / dur, 1, MAX_ZOOM);
+  renderAll();
+  scroller.scrollLeft = 0;
+  positionPlayhead();
+  flash(`适配窗口：${Math.round(state.zoom)} px/s`);
 }
 
 function setZoom(z) {
@@ -6069,6 +6145,7 @@ function boot() {
   $('#tlRedo').addEventListener('click', redo);
   $('#tlZoomIn').addEventListener('click', () => setZoom(state.zoom * 1.4));
   $('#tlZoomOut').addEventListener('click', () => setZoom(state.zoom / 1.4));
+  $('#tlZoomFit').addEventListener('click', fitZoom);
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
@@ -6215,6 +6292,7 @@ function boot() {
     if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelection(); return; }
     if (ctrl && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
     if (ctrl && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelection(); return; }
+    if (e.shiftKey && (e.key === 'F' || e.key === 'f')) { e.preventDefault(); fitZoom(); return; }
     if (e.code === 'Home') { e.preventDefault(); setTime(0); return; }
     if (e.code === 'End') { e.preventDefault(); setTime(state.project?.duration ?? 0); return; }
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
