@@ -1106,6 +1106,8 @@ function openTimelineMenu(e, atTime) {
   menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
 }
 
+let lastReplaceBackup = null;   // [{ clip, text }] 上一次替换前的字幕文本
+
 /** 字幕批量查找替换（自带实时命中预览） */
 function openSubsReplace() {
   const dlg = $('#subsReplaceDialog');
@@ -1184,6 +1186,26 @@ function openSubsReplace() {
 
   const close = () => dlg.close();
   dlg.querySelectorAll('[data-close-sr]').forEach((b) => { b.onclick = close; });
+  const undoBtn = $('#srUndo');
+  const syncUndo = () => {
+    if (!undoBtn) return;
+    undoBtn.hidden = !lastReplaceBackup;
+    if (lastReplaceBackup) undoBtn.textContent = `撤销上次替换（${lastReplaceBackup.length} 条）`;
+  };
+  if (undoBtn) {
+    undoBtn.onclick = () => {
+      if (!lastReplaceBackup) return;
+      snapshot();
+      for (const item of lastReplaceBackup) item.clip.text = item.text;
+      lastReplaceBackup = null;
+      renderAll();
+      save();
+      syncUndo();
+      preview();
+      flash('已撤销上一次替换');
+    };
+  }
+  syncUndo();
   $('#srApply').onclick = () => {
     const m = matcher();
     if (m === null) { flash('查找内容不能为空'); return; }
@@ -1194,13 +1216,16 @@ function openSubsReplace() {
     const withText = withEl.value;
     snapshot();
     let done = 0;
+    const backup = [];
     for (const c of pool()) {
       const src = String(c.text ?? '');
       const n = countIn(src, m);
       if (!n) continue;
+      backup.push({ clip: c, text: src });
       c.text = m instanceof RegExp ? src.replace(m, withText) : src.split(m).join(withText);
       done += n;
     }
+    lastReplaceBackup = backup;
     localStorage.setItem('aijian.subsFind', find);
     localStorage.setItem('aijian.subsWith', withText);
     if (saveEl.checked) {
@@ -6354,6 +6379,14 @@ function markExported(jobId) {
   renderMinimap();
   save();
   const mine = p.markers.find((m) => jobId && m.jobId === jobId) ?? p.markers[p.markers.length - 1];
+  requestAnimationFrame(() => {
+    const rows = [...document.querySelectorAll('#tlMarkerList .mk-row')];
+    const row = rows.find((r) => (r.querySelector('.mk-time')?.textContent ?? '').startsWith('已出片'));
+    if (!row) return;
+    rows.forEach((r) => r.classList.remove('mk-just'));
+    row.classList.add('mk-just');
+    row.scrollIntoView({ block: 'nearest' });
+  });
   if (mine) {
     setTime(mine.t);
     const scroller = $('#tlScroll');
@@ -6730,6 +6763,41 @@ function boot() {
     list.unshift(text);
     localStorage.setItem(recentKey, JSON.stringify(list.slice(0, 6)));
   };
+  const countKey = 'aijian.actCounts';
+  const readCounts = () => {
+    try { return JSON.parse(localStorage.getItem(countKey) ?? '{}'); } catch { return {}; }
+  };
+  const bumpCount = (text) => {
+    const counts = readCounts();
+    counts[text] = (counts[text] ?? 0) + 1;
+    localStorage.setItem(countKey, JSON.stringify(counts));
+  };
+  const renderFrequent = () => {
+    const box = document.querySelector('#helpFrequent');
+    if (!box) return;
+    const counts = readCounts();
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    box.innerHTML = '';
+    box.hidden = !top.length;
+    if (!top.length) return;
+    const head = document.createElement('b');
+    head.textContent = '最常用';
+    const wrap = document.createElement('div');
+    wrap.className = 'help-recent-list';
+    for (const [text, num] of top) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'help-recent-chip help-freq-chip';
+      chip.textContent = `${text} · ${num}`;
+      chip.addEventListener('click', () => {
+        const row = [...document.querySelectorAll('#helpDialog [data-act]')].find((el) => el.textContent.trim() === text);
+        if (row) row.click();
+      });
+      wrap.append(chip);
+    }
+    box.append(head, wrap);
+  };
+  renderFrequent();
   const renderRecent = () => {
     const box = document.querySelector('#helpRecent');
     if (!box) return;
@@ -6792,6 +6860,8 @@ function boot() {
       fn();
       if (el.dataset.act !== 'help') {
         pushRecent(el.textContent.trim());
+        bumpCount(el.textContent.trim());
+        renderFrequent();
         renderRecent();
         flash(`试了一下：${el.textContent.trim()}`);
       }
@@ -6953,14 +7023,16 @@ function boot() {
         if (moved) return;
         // 单击：按点到的位置跳，并且如果那里是被静音的音频段就取消静音
         const t = clamp(((ev.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
-        const mutedHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
-          .find((c) => c.muted && t >= c.start && t <= c.start + c.duration);
-        if (mutedHit) {
+        const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+          .find((c) => t >= c.start && t <= c.start + c.duration);
+        if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
           snapshot();
-          delete mutedHit.muted;
+          const wasMuted = Boolean(audioHit.muted);
+          delete audioHit.muted;
+          audioHit.volume = 1;
           renderAll();
           save();
-          flash(`「${mutedHit.label ?? '音频'}」已取消静音`);
+          flash(`「${audioHit.label ?? '音频'}」${wasMuted ? '已取消静音' : '音量恢复到 100%'}`);
         }
         setTime(t);
         renderMinimap();
@@ -6989,15 +7061,17 @@ function boot() {
     }
     const t0 = timeAtX(e.clientX);
     const x0 = e.clientX;
-    // 点到被静音的音频段 → 直接取消静音
-    const mutedHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
-      .find((c) => c.muted && t0 >= c.start && t0 <= c.start + c.duration);
-    if (mutedHit) {
+    // 点到被静音 / 音量很低的音频段 → 一键恢复
+    const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+      .find((c) => t0 >= c.start && t0 <= c.start + c.duration);
+    if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
       snapshot();
-      delete mutedHit.muted;
+      const wasMuted = Boolean(audioHit.muted);
+      delete audioHit.muted;
+      audioHit.volume = 1;
       renderAll();
       save();
-      flash(`「${mutedHit.label ?? '音频'}」已取消静音`);
+      flash(`「${audioHit.label ?? '音频'}」${wasMuted ? '已取消静音' : '音量恢复到 100%'}`);
     }
     setTime(t0);
     scroller.scrollLeft = Math.max(0, t0 * state.zoom - viewW * 0.35);

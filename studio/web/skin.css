@@ -1258,3 +1258,12 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   padding: 12px 16px; border-top: 1px solid #232332;
 }
 .sr-foot .primary { background: var(--accent) !important; color: #fff !important; border-color: transparent !important; }
+
+/* 替换对话框底部：撤销按钮靠左 */
+.sr-foot { display: flex; align-items: center; gap: 10px; }
+.sr-spacer { flex: 1; }
+/* 「最常用」胶囊淡一点，和最近用过分层 */
+.help-freq-chip { border-color: rgba(255, 255, 255, .16) !important; background: rgba(255, 255, 255, .06) !important; color: #ccc7e0 !important; }
+/* 刚出片的标记闪一下 */
+@keyframes mkJust { 0% { background: rgba(62, 207, 142, .34); } 100% { background: transparent; } }
+.mk-row.mk-just { animation: mkJust 1.6s ease-out 1; border-radius: 7px; outline: 1px solid rgba(62, 207, 142, .45); }
