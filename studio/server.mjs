@@ -31,7 +31,7 @@ import { libraryStats, libraryItem, libraryFile, listLibrary } from './lib/libra
 import { expandToWords } from './lib/words.mjs';
 import { checkLut, listLuts, parseCube } from './lib/lut.mjs';
 import { renderFrame } from './lib/preview.mjs';
-import { cancelBatch, getBatch, startBatchExport } from './lib/batch.mjs';
+import { batchEta, cancelBatch, getBatch, pauseBatch, startBatchExport } from './lib/batch.mjs';
 import { projectThumb } from './lib/project-thumb.mjs';
 import { cancelExportRun } from './lib/export.mjs';
 import { detectEncoders } from './lib/codec.mjs';
@@ -530,10 +530,18 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, {
         id: batch.id,
         status: batch.status,
+        paused: Boolean(batch.paused),
+        startedAt: batch.startedAt ?? null,
+        duration: batch.duration ?? null,
+        fps: batch.fps ?? 30,
+        eta: batchEta(batch),
         variants: batch.variants.map((v) => ({
           aspect: v.aspect,
           fit: v.fit,
           status: v.status,
+          progress: v.progress ?? 0,
+          t: v.t ?? 0,
+          seconds: v.seconds ?? null,
           error: v.error,
           file: v.file ? `/api/export/download?file=${encodeURIComponent(basename(v.file))}` : null,
         })),
@@ -590,6 +598,13 @@ const server = createServer(async (req, res) => {
         .catch(fail);
 
       return sendJson(res, 202, { jobId: job.id });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/export/batch/pause') {
+      const body = await readBody(req);
+      const id = body.id ?? body.batchId;
+      if (!id) return sendJson(res, 400, { error: '缺少 id' });
+      return sendJson(res, 200, { ok: pauseBatch(id, Boolean(body.paused)) });
     }
 
     if (req.method === 'POST' && pathname === '/api/export/batch/cancel') {

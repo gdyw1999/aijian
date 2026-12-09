@@ -391,7 +391,7 @@ body.tl-dragging { cursor: grabbing; user-select: none; }
   font-size: 12px;
 }
 .tl-export .bar { flex: 1; height: 6px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
-.tl-export .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.tl-export .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .55s linear; }
 
 /* ── 波形 / 关键帧 / 转场徽标 ─────────────── */
 .tl-wave {

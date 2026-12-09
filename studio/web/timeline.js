@@ -3615,6 +3615,30 @@ function renderInspector() {
     line.append(del);
     keyBox.append(line);
   }
+  // 音量点也列出来（和曲线里的音量通道是同一份数据）
+  if (Array.isArray(clip.volumeKeys) && clip.volumeKeys.length) {
+    const vh = document.createElement('div');
+    vh.className = 'insp-keys-head';
+    vh.innerHTML = `<span>音量点 ${clip.volumeKeys.length}</span>`;
+    keyBox.append(vh);
+    for (const k of [...clip.volumeKeys].sort((a, b) => a.t - b.t)) {
+      const line = document.createElement('div');
+      line.className = 'insp-key';
+      line.innerHTML = `<span>${k.t.toFixed(2)}s · 音量 ×${(k.v ?? 1).toFixed(2)}</span>`;
+      const del = document.createElement('button');
+      del.className = 'ghost tiny';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        snapshot();
+        clip.volumeKeys = clip.volumeKeys.filter((x) => x !== k);
+        if (!clip.volumeKeys.length) delete clip.volumeKeys;
+        renderAll();
+        save();
+      });
+      line.append(del);
+      keyBox.append(line);
+    }
+  }
   box.append(keyBox);
 
   inspTitle('变换');
@@ -4304,7 +4328,9 @@ async function batchExport(variants) {
   const fill = $('#tlExportFill');
   const text = $('#tlExportText');
   const cancelBtn = $('#tlExportCancel');
+  const pauseBtn = $('#tlExportPause');
   let batchId = null;
+  let paused = false;
   if (!Array.isArray(variants) || !variants.length) return;
   if (out) out.innerHTML = '<div class="row"><span>排队中…</span><span></span></div>';
   if (bar) bar.hidden = false;
@@ -4320,26 +4346,54 @@ async function batchExport(variants) {
       try { await api('/api/export/batch/cancel', { id: batchId }); } catch { /* 可能已经结束 */ }
     };
   }
+  if (pauseBtn) {
+    pauseBtn.hidden = false;
+    pauseBtn.textContent = '暂停排队';
+    pauseBtn.onclick = async () => {
+      if (!batchId) return;
+      pauseBtn.disabled = true;
+      try {
+        const r = await api('/api/export/batch/pause', { id: batchId, paused: !paused });
+        if (r.ok) paused = !paused;
+      } catch { /* 作业可能已经结束 */ }
+      pauseBtn.disabled = false;
+      pauseBtn.textContent = paused ? '继续排队' : '暂停排队';
+      if (text) text.textContent = paused ? '已暂停（当前这版会跑完）' : '继续排队…';
+    };
+  }
 
+  const fmtSec = (s) => (s == null ? '' : s >= 60 ? `${Math.floor(s / 60)} 分 ${Math.round(s % 60)} 秒` : `${Math.round(s)} 秒`);
   const render = (st) => {
+    paused = Boolean(st.paused);
     const done = st.variants.filter((v) => v.status === 'done').length;
+    const running = st.variants.find((v) => v.status === 'running');
     if (out) {
       out.innerHTML = st.variants.map((v) => `<div class="row"><span>${v.aspect || '原始'}</span><span>${
         v.status === 'done' ? `<a href="${v.file}" download>下载</a>`
           : v.status === 'failed' ? '失败'
             : v.status === 'cancelled' ? '已取消'
-              : v.status === 'running' ? '导出中' : '排队中'
+              : v.status === 'running' ? `导出中 ${Math.round((v.progress ?? 0) * 100)}%` : '排队中'
       }</span></div>`).join('');
     }
-    if (fill) fill.style.width = `${Math.round((done / st.variants.length) * 100)}%`;
-    if (text) text.textContent = `多版本导出 ${done}/${st.variants.length}`;
+    if (fill) fill.style.width = `${Math.round(((done + (running?.progress ?? 0)) / st.variants.length) * 100)}%`;
+    if (text) {
+      if (paused) text.textContent = `已暂停（${done}/${st.variants.length}，当前这版会跑完）`;
+      else {
+        const eta = st.eta != null ? ` · 剩约 ${fmtSec(st.eta)}` : '';
+        text.textContent = `多版本导出 ${done}/${st.variants.length}${running ? ` · ${running.aspect || '原始'} ${Math.round((running.progress ?? 0) * 100)}%` : ''}${eta}`;
+      }
+    }
+    if (pauseBtn) {
+      pauseBtn.hidden = false;
+      pauseBtn.textContent = paused ? '继续排队' : '暂停排队';
+    }
   };
 
   try {
     const started = await api('/api/export/batch', { project: state.project, variants });
     batchId = started.batchId;
-    for (let i = 0; i < 900; i += 1) {
-      await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 1500; i += 1) {
+      await new Promise((r) => setTimeout(r, 900));
       const st = await api('/api/export/batch?id=' + encodeURIComponent(batchId));
       render(st);
       if (!st.variants.some((v) => v.status === 'running' || v.status === 'waiting')) {
@@ -4361,6 +4415,7 @@ async function batchExport(variants) {
     if (bar) bar.hidden = false;
   } finally {
     if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
+    if (pauseBtn) { pauseBtn.hidden = true; pauseBtn.onclick = null; pauseBtn.disabled = false; }
   }
 }
 
@@ -5431,16 +5486,18 @@ async function exportVideo() {
     const started = await api('/api/export/start', { project: state.project, codec });
     jobId = started.jobId;
     for (;;) {
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 450));
       const j = await api(`/api/export/job?id=${jobId}`);
       fill.style.width = `${Math.round((j.progress ?? 0) * 100)}%`;
+      const fps = state.project?.fps ?? 30;
+      const totalFrames = Math.max(1, Math.round((state.project?.duration ?? 0) * fps));
       text.textContent = j.status === 'done'
         ? '导出完成'
         : j.status === 'cancelled'
           ? '已取消'
           : j.status === 'failed'
             ? `导出失败：${String(j.error ?? '').slice(0, 160)}`
-            : `导出中… ${Math.round((j.progress ?? 0) * 100)}%`;
+            : `导出中… ${Math.round((j.progress ?? 0) * 100)}% · ${Math.round((j.t ?? 0) * fps)}/${totalFrames} 帧`;
       if (j.status !== 'running') {
         if (j.status === 'done' && j.file) {
           link.href = j.file;
@@ -6049,7 +6106,7 @@ canvas.addEventListener('pointerdown', (ev) => {
   if (sel && edge) {
     previewDrag = {
       clip: sel.clip, hit: { track: sel.track, clip: sel.clip },
-      mode: 'pip-crop', edge,
+      mode: 'pip-crop', edge, alt: ev.altKey,
       x0: x, y0: y, f0: { ...sel.clip.frame },
       c0: sel.clip.frame.crop ? { ...sel.clip.frame.crop } : { x: 0, y: 0, w: 1, h: 1 },
       moved: false,
@@ -6172,6 +6229,8 @@ canvas.addEventListener('pointermove', (ev) => {
       fh = nfh;
     }
 
+    // 按住 Alt = 只裁不缩：框不动，只改取源画面的一块（画面被放大填满）
+    if (previewDrag.alt) { fx = f.x; fy = f.y; fw = f.width; fh = f.height; }
     const full = cx < 0.001 && cy < 0.001 && cw > 0.999 && ch > 0.999;
     const next = { ...clip.frame, x: fx, y: fy, width: fw, height: fh };
     if (full) delete next.crop;
