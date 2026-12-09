@@ -1267,3 +1267,6 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
 /* 刚出片的标记闪一下 */
 @keyframes mkJust { 0% { background: rgba(62, 207, 142, .34); } 100% { background: transparent; } }
 .mk-row.mk-just { animation: mkJust 1.6s ease-out 1; border-radius: 7px; outline: 1px solid rgba(62, 207, 142, .45); }
+
+/* 帮助面板：重置统计 */
+.help-tools { padding: 6px 16px 0; display: flex; justify-content: flex-end; }

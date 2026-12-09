@@ -693,6 +693,8 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, {
         status: job.status, progress: job.progress, t: job.t, error: job.error,
         file: job.file ? `/api/export/file?id=${job.id}` : null,
+        // 本地绝对路径：界面用来「复制成片路径」
+        path: job.file ?? null,
       });
     }
 

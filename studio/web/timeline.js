@@ -1134,7 +1134,7 @@ function openSubsReplace() {
   fillPresets();
   findEl.value = localStorage.getItem('aijian.subsFind') ?? '';
   withEl.value = localStorage.getItem('aijian.subsWith') ?? '';
-  regexEl.checked = false;
+  regexEl.checked = localStorage.getItem('aijian.srRegex') === '1';
   saveEl.checked = false;
   scopeEl.innerHTML = '<option value="all">全部字幕</option>' +
     (sel && sel.clip.kind === 'text' ? '<option value="sel">只看选中的那条</option>' : '');
@@ -1228,6 +1228,7 @@ function openSubsReplace() {
     lastReplaceBackup = backup;
     localStorage.setItem('aijian.subsFind', find);
     localStorage.setItem('aijian.subsWith', withText);
+    localStorage.setItem('aijian.srRegex', regexEl.checked ? '1' : '0');
     if (saveEl.checked) {
       const presets = readPresets();
       if (!presets.some((p) => p.find === find && p.with === withText)) {
@@ -6546,6 +6547,9 @@ async function exportVideo() {
           }
           if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { id: jobId }).catch(() => {});
           markExported(jobId);
+          if (j.path) {
+            navigator.clipboard?.writeText(j.path).then(() => flash('成片路径已复制到剪贴板')).catch(() => {});
+          }
         }
         break;
       }
@@ -6804,6 +6808,17 @@ function boot() {
     }
     box.append(head, wrap);
   };
+  const resetBtn = document.querySelector('#helpResetCounts');
+  if (resetBtn) {
+    resetBtn.addEventListener('click', () => {
+      localStorage.removeItem(countKey);
+      localStorage.removeItem(recentKey);
+      renderFrequent();
+      renderRecent();
+      flash('统计已重置');
+    });
+  }
+  document.addEventListener('aijian:help-open', () => {});
   renderFrequent();
   const renderRecent = () => {
     const box = document.querySelector('#helpRecent');
@@ -6830,6 +6845,7 @@ function boot() {
     box.append(head, wrap);
   };
   renderRecent();
+  document.addEventListener('aijian:help-open', () => { renderFrequent(); renderRecent(); });
   const helpActs = {
     play: () => { togglePlay(); },
     back: () => transportKey('j'),
@@ -7030,9 +7046,10 @@ function boot() {
         if (moved) return;
         // 单击：按点到的位置跳，并且如果那里是被静音的音频段就取消静音
         const t = clamp(((ev.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
-        const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
-          .find((c) => t >= c.start && t <= c.start + c.duration);
-        if (audioHit && !audioHit.duck && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
+        const audioHits = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+          .filter((c) => t >= c.start && t <= c.start + c.duration);
+        const audioHit = audioHits.find((c) => c.duck || c.muted || (c.volume ?? 1) < 0.35) ?? null;
+        if (audioHit?.duck) { snapshot(); delete audioHit.duck; audioHit.volume = 1; renderAll(); save(); flash(`「${audioHit.label ?? '音频'}」已关闭自动压低（音量 100%）`); } else if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
           snapshot();
           const wasMuted = Boolean(audioHit.muted);
           delete audioHit.muted;
@@ -7069,9 +7086,10 @@ function boot() {
     const t0 = timeAtX(e.clientX);
     const x0 = e.clientX;
     // 点到被静音 / 音量很低的音频段 → 一键恢复
-    const audioHit = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
-      .find((c) => t0 >= c.start && t0 <= c.start + c.duration);
-    if (audioHit && !audioHit.duck && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
+    const audioHits = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? [])
+      .filter((c) => t0 >= c.start && t0 <= c.start + c.duration);
+    const audioHit = audioHits.find((c) => c.duck || c.muted || (c.volume ?? 1) < 0.35) ?? null;
+    if (audioHit?.duck) { snapshot(); delete audioHit.duck; audioHit.volume = 1; renderAll(); save(); flash(`「${audioHit.label ?? '音频'}」已关闭自动压低（音量 100%）`); } else if (audioHit && (audioHit.muted || (audioHit.volume ?? 1) < 0.35)) {
       snapshot();
       const wasMuted = Boolean(audioHit.muted);
       delete audioHit.muted;
@@ -7145,7 +7163,14 @@ function boot() {
     if (e.key === '?' || (e.shiftKey && (e.key === '/' || e.key === '？'))) {
       e.preventDefault();
       const dlg = document.querySelector('#helpDialog');
-      if (dlg) { if (dlg.open) dlg.close(); else dlg.showModal(); }
+      if (dlg) {
+        if (dlg.open) {
+          dlg.close();
+        } else {
+          document.dispatchEvent(new CustomEvent('aijian:help-open'));
+          dlg.showModal();
+        }
+      }
     }
     if (!ctrl && !e.altKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); transportKey('j'); }
     if (!ctrl && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); transportKey('k'); }
