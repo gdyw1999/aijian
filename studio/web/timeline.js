@@ -216,7 +216,16 @@ async function refreshProjects() {
     for (const p of projects) {
       const row = document.createElement('div');
       row.className = `tl-project${state.project?.id === p.id ? ' on' : ''}`;
-      row.innerHTML = `<b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>`;
+      const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
+      row.innerHTML = `
+        <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
+        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span></div>`;
+      const thumb = row.querySelector('.tl-project-thumb');
+      thumb?.addEventListener('error', () => {
+        const ph = document.createElement('i');
+        ph.className = 'tl-project-thumb tl-project-thumb-none';
+        thumb.replaceWith(ph);
+      });
       row.addEventListener('click', async () => {
         const { project } = await api(`/api/projects/load?id=${encodeURIComponent(p.id)}`);
         setProject(project);

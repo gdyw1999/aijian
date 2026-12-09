@@ -32,6 +32,7 @@ import { expandToWords } from './lib/words.mjs';
 import { checkLut, listLuts, parseCube } from './lib/lut.mjs';
 import { renderFrame } from './lib/preview.mjs';
 import { getBatch, startBatchExport } from './lib/batch.mjs';
+import { projectThumb } from './lib/project-thumb.mjs';
 import { detectEncoders } from './lib/codec.mjs';
 import { listJobs, markInterrupted, readJob, saveJob } from './lib/jobs.mjs';
 import { applyPreset, deletePreset, getPreset, listPresets, presetFromProject, savePreset } from './lib/preset.mjs';
@@ -749,6 +750,15 @@ const server = createServer(async (req, res) => {
       const r = await renderFrame(project, body.t ?? 0);
       if (!r.ok) return sendJson(res, 500, { error: r.error });
       return sendJson(res, 200, { t: r.t, file: r.file, url: '/api/export/download?file=' + encodeURIComponent(basename(r.file)) });
+    }
+
+    if (req.method === 'GET' && pathname === '/api/projects/thumb') {
+      const id = url.searchParams.get('id') ?? '';
+      if (!id) return sendJson(res, 400, { error: '缺少 id' });
+      const r = await projectThumb(id);
+      if (!r.ok) return sendJson(res, 404, { error: r.error });
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+      return res.end(r.buf);
     }
 
     if (req.method === 'GET' && pathname === '/api/workspace') {

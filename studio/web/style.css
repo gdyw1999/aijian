@@ -255,10 +255,16 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-si
 
 .tl-projects { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .tl-project {
-  display: flex; flex-direction: column; gap: 2px; text-align: left;
-  padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
+  display: flex; flex-direction: row; align-items: center; gap: 9px; text-align: left;
+  padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--panel-2); cursor: pointer;
 }
+.tl-project-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tl-project-thumb {
+  width: 64px; height: 36px; flex: none; object-fit: cover;
+  border-radius: 5px; background: #0c0c12; border: 1px solid var(--border);
+}
+.tl-project-thumb-none { display: block; background: repeating-linear-gradient(45deg, #17171f, #17171f 6px, #1d1d27 6px, #1d1d27 12px); }
 .tl-project b { font-size: 12.5px; font-weight: 600; }
 .tl-project span { font-size: 11px; color: var(--muted); }
 .tl-project.on { border-color: var(--accent); background: rgba(124,108,255,.12); }
