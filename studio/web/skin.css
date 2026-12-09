@@ -928,5 +928,22 @@ button.tl-play:active { transform: scale(.96); }
 .tl-edge-fade.right { right: 0; background: linear-gradient(to left, rgba(124,108,255,.26), transparent); }
 .tl-edge-fade.on { opacity: 1; }
 
-/* 工具条上的位置读数别换行 */
-#tlPos { white-space: nowrap; flex: none; }
+
+
+/* 位置读数：浮在时间线右上角，不占工具条的地方 */
+.tl-pos {
+  position: absolute;
+  top: 4px; right: 12px;
+  z-index: 6;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-faint);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(12, 12, 20, .62);
+  border: 1px solid rgba(255, 255, 255, .06);
+  pointer-events: none;
+  white-space: nowrap;
+}
+/* 播放键别再被挤成 0 宽 */
+button.tl-play { flex: 0 0 34px; }

@@ -1402,7 +1402,7 @@ function beginClipDrag(e, track, clip, el) {
     const dt = lastPan ? Math.min(0.05, (ts - lastPan) / 1000) : 0;
     lastPan = ts;
     const r = scroller.getBoundingClientRect();
-    const EDGE = 60;
+    const EDGE = Math.max(80, Math.round(r.width * 0.06));
     let factor = 0;
     if (d.lastX <= r.left + EDGE) factor = -(1 - Math.max(0, (d.lastX - r.left) / EDGE));
     else if (d.lastX >= r.right - EDGE) factor = 1 - Math.max(0, (r.right - d.lastX) / EDGE);
@@ -1707,7 +1707,6 @@ function beginScrub(e) {
   };
   // 拖到视口左右边缘附近时，时间线自己缓慢滚动（跟成熟剪辑台一样）
   // 速度按「每秒推进多少个时间线秒」算，缩放越大像素速度越快，手感一致
-  const EDGE = 60;
   const SEC_PER_SEC = 2.2;
   let lastPan = 0;
   const pan = (ts) => {
@@ -1715,6 +1714,7 @@ function beginScrub(e) {
     const dt = lastPan ? Math.min(0.05, (ts - lastPan) / 1000) : 0;
     lastPan = ts;
     const r = scroller.getBoundingClientRect();
+    const EDGE = Math.max(80, Math.round(r.width * 0.06));
     let factor = 0;
     if (lastX <= r.left + EDGE) {
       factor = -(1 - Math.max(0, (lastX - r.left) / EDGE));
@@ -5948,6 +5948,31 @@ function boot() {
       if (swallowClick) { swallowClick = false; return; }
       togglePlay();
     });
+  }
+  // 中键拖动 / Shift+滚轮：手动横向平移时间线（拖播放头到边缘也会自动滚）
+  {
+    const scroll = $('#tlScroll');
+    let panning = null;
+    scroll?.addEventListener('pointerdown', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      panning = { x0: e.clientX, s0: scroll.scrollLeft };
+      document.body.classList.add('tl-dragging');
+      const move = (ev) => { if (panning) scroll.scrollLeft = panning.s0 - (ev.clientX - panning.x0); };
+      const up = () => {
+        panning = null;
+        document.body.classList.remove('tl-dragging');
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+    scroll?.addEventListener('wheel', (e) => {
+      if (!e.shiftKey) return;
+      e.preventDefault();
+      scroll.scrollLeft += e.deltaY;
+    }, { passive: false });
   }
   $('#tlTime')?.addEventListener('dblclick', () => setTime(0));
   $('#tlDur')?.addEventListener('dblclick', () => setTime(state.project?.duration ?? 0));
