@@ -1395,6 +1395,7 @@ function beginClipDrag(e, track, clip, el) {
   let panAlive = true;
   let panRaf = null;
   let lastPan = 0;
+  let panAcc = 0;   // 不足 1px 的先攒着（高刷屏每帧 <1px，直接赋值会被截断成 0）
   const pan = (ts) => {
     const d = state.dragging;
     if (!panAlive || !d) { panAlive = false; setEdgeFade(false, false); return; }
@@ -1409,10 +1410,15 @@ function beginClipDrag(e, track, clip, el) {
     setEdgeFade(factor < -0.05, factor > 0.05);
     if (factor !== 0 && dt > 0) {
       const before = scroller.scrollLeft;
-      const next = Math.max(0, before + factor * state.zoom * 2.2 * dt);
-      if (Math.abs(next - before) >= 0.5) {
-        scroller.scrollLeft = next;
-        dragMove({ clientX: d.lastX, clientY: d.lastY, altKey: false });
+      panAcc += factor * state.zoom * 2.2 * dt;
+      const whole = Math.trunc(panAcc);
+      if (whole !== 0) {
+        panAcc -= whole;
+        const next = Math.max(0, before + whole);
+        if (next !== before) {
+          scroller.scrollLeft = next;
+          dragMove({ clientX: d.lastX, clientY: d.lastY, altKey: false });
+        }
       }
     }
     panRaf = requestAnimationFrame(pan);
@@ -1709,6 +1715,7 @@ function beginScrub(e) {
   // 速度按「每秒推进多少个时间线秒」算，缩放越大像素速度越快，手感一致
   const SEC_PER_SEC = 2.2;
   let lastPan = 0;
+  let panAcc = 0;
   const pan = (ts) => {
     if (!alive) return;
     const dt = lastPan ? Math.min(0.05, (ts - lastPan) / 1000) : 0;
@@ -1724,11 +1731,15 @@ function beginScrub(e) {
     setEdgeFade(factor < -0.05, factor > 0.05);
     if (factor !== 0 && dt > 0) {
       const before = scroller.scrollLeft;
-      const px = factor * state.zoom * SEC_PER_SEC * dt;
-      const next = Math.max(0, before + px);
-      if (Math.abs(next - before) >= 0.5) {
-        scroller.scrollLeft = next;
-        setTime(timeAt(lastX));
+      panAcc += factor * state.zoom * SEC_PER_SEC * dt;
+      const whole = Math.trunc(panAcc);
+      if (whole !== 0) {
+        panAcc -= whole;
+        const next = Math.max(0, before + whole);
+        if (next !== before) {
+          scroller.scrollLeft = next;
+          setTime(timeAt(lastX));
+        }
       }
     }
     raf = requestAnimationFrame(pan);

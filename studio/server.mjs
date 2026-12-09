@@ -169,7 +169,13 @@ async function serveFile(res, target, downloadName) {
     const st = statSync(target);
     if (!st.isFile()) throw new Error('not a file');
     const data = await readFile(target);
-    const headers = { 'Content-Type': MIME[extname(target)] ?? 'application/octet-stream' };
+    const headers = {
+      'Content-Type': MIME[extname(target)] ?? 'application/octet-stream',
+      // 本地应用：每次都用最新文件，别让 Chromium 启发式缓存住旧的 js/css
+      'Cache-Control': 'no-store, must-revalidate',
+      Pragma: 'no-cache',
+      Expires: '0',
+    };
     if (downloadName) headers['Content-Disposition'] = `inline; filename="${downloadName}"`;
     res.writeHead(200, headers);
     res.end(data);
