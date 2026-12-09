@@ -1421,3 +1421,15 @@ button.tl-health.warn {
   border-color: rgba(124, 108, 255, .5) !important;
 }
 .subs-row.now .t { color: #d6ccff; }
+
+/* 参考片页：上次分析过的那条 */
+.ref-last {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #9a9aae;
+}
+.ref-last b { color: #cfc6ff; }

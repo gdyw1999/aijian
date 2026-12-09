@@ -58,6 +58,9 @@ async function analyze() {
     }
 
     $('#refBrief').textContent = brief;
+    try {
+      localStorage.setItem('aijian.lastRef', JSON.stringify({ path, brief, at: Date.now() }));
+    } catch { /* 存不下就下次重跑 */ }
   } catch (e) {
     $('#refEmpty').innerHTML = `<p>分析失败：${escapeHtml(e.message)}</p>`;
     $('#refEmpty').hidden = false;
@@ -350,3 +353,33 @@ $('#refPath').addEventListener('keydown', (e) => { if (e.key === 'Enter') analyz
   };
   $('#refPath').addEventListener('input', syncRefButtons);
   syncRefButtons();
+
+  // 上次分析过的参考片：给个一键重跑，省得每次重新找文件
+  const paintLastRef = () => {
+    const box = $('#refEmpty');
+    if (!box) return;
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem('aijian.lastRef') ?? 'null'); } catch { saved = null; }
+    box.querySelector('.ref-last')?.remove();
+    if (!saved?.path) return;
+    const line = document.createElement('div');
+    line.className = 'ref-last';
+    const name = String(saved.path).split(/[\\/]/).pop();
+    const when = new Date(saved.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    line.innerHTML = `<span>上次分析：<b>${name}</b> · ${when}</span>`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost small';
+    btn.textContent = '重新分析';
+    btn.addEventListener('click', () => {
+      const el = $('#refPath');
+      if (!el) return;
+      el.value = saved.path;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      analyze();
+    });
+    line.append(btn);
+    box.append(line);
+  };
+  paintLastRef();
+  window.__paintLastRef = paintLastRef;
