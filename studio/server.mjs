@@ -651,6 +651,7 @@ const server = createServer(async (req, res) => {
         }
       }
       if (!full) return sendJson(res, 404, { error: '找不到这个文件' });
+      if (body.quiet) return sendJson(res, 200, { ok: true, path: full });   // 只要路径，不弹资源管理器
       try {
         spawn('explorer.exe', ['/select,', full], { detached: true, windowsHide: false }).unref();
       } catch (e) {

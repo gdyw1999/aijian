@@ -261,6 +261,14 @@ async function refreshProjects() {
             refreshProjects();
           } catch (err) { flash('打开失败：' + err.message); }
         });
+        item('复制最近成片路径', async () => {
+          if (!p.lastExportFile) { flash('这个工程还没有成片'); return; }
+          try {
+            const r = await api('/api/export/reveal', { file: p.lastExportFile, quiet: true });
+            await navigator.clipboard.writeText(r.path);
+            flash('成片路径已复制');
+          } catch (err) { flash('复制失败：' + err.message); }
+        });
         item('在文件夹里显示', async () => {
           try { await api('/api/projects/locate', { id: p.id, reveal: true }); flash('已在文件夹里定位'); }
           catch (err) { flash('打开失败：' + err.message); }
@@ -1189,6 +1197,29 @@ function openUsageDialog() {
   };
   const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]);
   body.innerHTML = '';
+  const categoryOf = (text) => {
+    if (/字幕|替换/.test(text)) return '字幕';
+    // 先判剪辑类（「在播放头切开」里也含“播放”，不能先判播放）
+    if (/切开|剃刀|删除|撤销|复制|标记|对齐|贴到/.test(text)) return '剪辑';
+    if (/播放|暂停|倒放|正放|片头|片尾|慢放/.test(text)) return '播放';
+    if (/适配|滚动|平移|迷你条|缩放/.test(text)) return '视图';
+    return '剪辑';
+  };
+  const total = rows.reduce((sum, [, num]) => sum + num, 0);
+  if (total) {
+    const byCat = {};
+    for (const [text, num] of rows) {
+      const cat = categoryOf(text);
+      byCat[cat] = (byCat[cat] ?? 0) + num;
+    }
+    const summary = document.createElement('p');
+    summary.className = 'usage-summary';
+    summary.textContent = '时间花在哪：' + Object.entries(byCat)
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, num]) => `${cat} ${Math.round((num / total) * 100)}%`)
+      .join(' · ');
+    body.append(summary);
+  }
   if (!rows.length) {
     body.innerHTML = '<p class="hint">还没有使用记录。在快捷键面板里点几条就会开始统计。</p>';
   } else {
@@ -6992,7 +7023,28 @@ function boot() {
   }
   const exportBtn = document.querySelector('#helpExportTxt');
   if (exportBtn) {
-    exportBtn.addEventListener('click', () => {
+    exportBtn.addEventListener('click', async () => {
+      const hasStats = Object.keys(readCounts()).length > 0;
+      let onlyCommon = false;
+      if (hasStats) {
+        const pick = await window.askForm?.({
+          title: '导出小抄',
+          message: '要导哪些内容？',
+          okText: '导出',
+          fields: [{
+            name: 'scope',
+            label: '范围',
+            type: 'select',
+            value: 'all',
+            options: [
+              { value: 'all', label: '全部（含四栏快捷键）' },
+              { value: 'common', label: '只导「最常用 / 最近用过」' },
+            ],
+          }],
+        });
+        if (!pick) return;
+        onlyCommon = pick.scope === 'common';
+      }
       const lines = ['ai剪 快捷键小抄', ''];
       const freqChips = [...document.querySelectorAll('#helpFrequent .help-freq-chip')];
       if (freqChips.length) {
@@ -7006,11 +7058,13 @@ function boot() {
         for (const c of recentChips) lines.push(`  ${c.textContent.trim()}`);
         lines.push('');
       }
-      for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
-        const title = sec.querySelector('b')?.textContent ?? '';
-        lines.push(`【${title}】`);
-        for (const row of sec.querySelectorAll('div')) lines.push(`  ${row.textContent.trim()}`);
-        lines.push('');
+      if (!onlyCommon) {
+        for (const sec of document.querySelectorAll('#helpDialog .help-sec')) {
+          const title = sec.querySelector('b')?.textContent ?? '';
+          lines.push(`【${title}】`);
+          for (const row of sec.querySelectorAll('div')) lines.push(`  ${row.textContent.trim()}`);
+          lines.push('');
+        }
       }
       const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a');
@@ -7282,6 +7336,14 @@ function boot() {
       });
     }
     if (hit) {
+      item(hit.muted ? '取消静音这条' : '静音这条', () => {
+        snapshot();
+        if (hit.muted) delete hit.muted;
+        else hit.muted = true;
+        renderAll();
+        save();
+        flash(hit.muted ? `「${hit.label ?? '音频'}」已静音` : `「${hit.label ?? '音频'}」已取消静音`);
+      });
       item(`在这里切开这条音频（${t.toFixed(2)}s）`, () => {
         const track = p.tracks.find((x) => (x.clips ?? []).includes(hit));
         if (!track) return;

@@ -1313,3 +1313,13 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
   margin-bottom: 4px;
   white-space: nowrap;
 }
+
+.usage-summary {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #cfc6ff;
+  background: rgba(124, 108, 255, .12);
+  border: 1px solid rgba(124, 108, 255, .3);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
