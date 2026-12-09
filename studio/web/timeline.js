@@ -1209,7 +1209,8 @@ function buildClipEl(track, clip) {
   const transTag = clip.transitionIn ? '<i class="tl-badge tr">转场</i>' : '';
   const groupTag = clip.groupId ? '<i class="tl-badge gp">组</i>' : '';
   const proxyTag = clip.proxy ? '<i class="tl-badge px">代理</i>' : '';
-  el.innerHTML = `<span class="tl-clip-name">${escapeHtml(name || '')}</span>${speedTag}${keyTag}${transTag}${groupTag}${proxyTag}
+  const zTag = clip.z ? `<i class="tl-badge zk" title="层级 z=${clip.z}：数字大的压在上面">z${clip.z}</i>` : '';
+  el.innerHTML = `<span class="tl-clip-name">${escapeHtml(name || '')}</span>${speedTag}${keyTag}${transTag}${groupTag}${proxyTag}${zTag}
     <i class="tl-handle l"></i><i class="tl-handle r"></i>`;
 
   // 视频/图片片段：垫一条缩略帧胶片带
@@ -3015,17 +3016,19 @@ const KEY_CHANNELS = {
   x: { label: '横移', min: -1, max: 1 },
   y: { label: '纵移', min: -1, max: 1 },
   rotate: { label: '旋转', min: -180, max: 180 },
+  volume: { label: '音量', min: 0, max: 2, field: 'volumeKeys', prop: 'v' },
 };
 let keyChannel = 'opacity';
 
 function keyCurveValue(key, ch) {
-  const v = key?.[ch];
+  const prop = ch === 'volume' ? 'v' : ch;
+  const v = key?.[prop];
   if (typeof v === 'number') return v;
   return ch === 'scale' || ch === 'opacity' ? 1 : 0;
 }
 
 /** 关键帧曲线的可视化编辑：拖点改时间和数值，双击空白加点，右键点删点 */
-function buildKeyCurve(clip, keys) {
+function buildKeyCurve(clip) {
   const wrap = document.createElement('div');
   wrap.className = 'key-curve';
 
@@ -3035,11 +3038,13 @@ function buildKeyCurve(clip, keys) {
   label.textContent = '曲线（拖动圆点）';
   const sel = document.createElement('select');
   for (const [id, cfg] of Object.entries(KEY_CHANNELS)) {
+    if (id === 'volume' && clip.kind === 'text') continue;   // 字幕没有声音
     const o = document.createElement('option');
     o.value = id;
     o.textContent = cfg.label;
     sel.append(o);
   }
+  if (keyChannel === 'volume' && clip.kind === 'text') keyChannel = 'opacity';
   sel.value = keyChannel;
   sel.addEventListener('change', () => {
     keyChannel = sel.value;
@@ -3058,6 +3063,12 @@ function buildKeyCurve(clip, keys) {
   const W = 236;
   const H = 116;
   const PAD = 10;
+  // 音量通道的数据在 volumeKeys 里（v 字段），其余在 keys 里
+  const keysRead = () => (keyChannel === 'volume' ? (clip.volumeKeys ?? []) : (clip.keys ?? []));
+  const keysWrite = () => (keyChannel === 'volume'
+    ? (Array.isArray(clip.volumeKeys) ? clip.volumeKeys : (clip.volumeKeys = []))
+    : (Array.isArray(clip.keys) ? clip.keys : (clip.keys = [])));
+  const propName = () => (keyChannel === 'volume' ? 'v' : keyChannel);
   const cfgOf = () => KEY_CHANNELS[keyChannel] ?? KEY_CHANNELS.opacity;
   const dur = () => Math.max(0.1, clip.duration);
   const xOf = (t) => PAD + (clamp(t, 0, dur()) / dur()) * (W - PAD * 2);
@@ -3096,7 +3107,7 @@ function buildKeyCurve(clip, keys) {
     g.strokeStyle = 'rgba(120,108,255,.8)';
     g.beginPath(); g.moveTo(px, PAD - 4); g.lineTo(px, H - PAD + 4); g.stroke();
     // 曲线 + 圆点
-    const pts = [...keys].sort((a, b) => a.t - b.t);
+    const pts = [...keysRead()].sort((a, b) => a.t - b.t);
     if (pts.length) {
       g.strokeStyle = '#7cf0c0';
       g.lineWidth = 1.6;
@@ -3121,10 +3132,12 @@ function buildKeyCurve(clip, keys) {
     } else {
       g.fillStyle = 'rgba(255,255,255,.35)';
       g.font = '10px system-ui, sans-serif';
-      g.fillText('双击空白处加一个关键帧', PAD + 2, H / 2);
+      g.fillText(keyChannel === 'volume' ? '双击空白处加一个音量点' : '双击空白处加一个关键帧', PAD + 2, H / 2);
     }
     // 当前值
-    const cur = keyframeAt(clip, state.time)[keyChannel];
+    const cur = keyChannel === 'volume'
+      ? (keysRead().length ? volumeAt(clip, state.time) : (clip.volume ?? 1))
+      : keyframeAt(clip, state.time)[keyChannel];
     g.fillStyle = 'rgba(255,255,255,.6)';
     g.font = '10px system-ui, sans-serif';
     g.fillText(`${cfgOf().label} ${Number(cur ?? 0).toFixed(2)}`, PAD + 2, H - 2);
@@ -3134,7 +3147,7 @@ function buildKeyCurve(clip, keys) {
   const nearKey = (x, y) => {
     let best = null;
     let bestD = 10;
-    for (const k of keys) {
+    for (const k of keysRead()) {
       const d = Math.hypot(xOf(k.t) - x, yOf(keyCurveValue(k, keyChannel)) - y);
       if (d < bestD) { bestD = d; best = k; }
     }
@@ -3155,9 +3168,9 @@ function buildKeyCurve(clip, keys) {
     const move = (e2) => {
       const q = ptOf(e2);
       hit.t = Math.round(tOf(q.x) * 100) / 100;
-      hit[keyChannel] = Math.round(vOf(q.y) * 1000) / 1000;
+      hit[propName()] = Math.round(vOf(q.y) * 1000) / 1000;
       moved = true;
-      keys.sort((a, b) => a.t - b.t);
+      keysWrite().sort((a, b) => a.t - b.t);
       paint();
       draw();
     };
@@ -3177,12 +3190,18 @@ function buildKeyCurve(clip, keys) {
     if (nearKey(p.x, p.y)) return;
     snapshot();
     const t = Math.round(tOf(p.x) * 100) / 100;
-    const kf = keyframeAt(clip, clip.start + t);
-    keys.push({ t, ...kf, [keyChannel]: Math.round(vOf(p.y) * 1000) / 1000 });
-    keys.sort((a, b) => a.t - b.t);
+    const arr = keysWrite();
+    const value = Math.round(vOf(p.y) * 1000) / 1000;
+    if (keyChannel === 'volume') {
+      arr.push({ t, v: value });
+    } else {
+      const kf = keyframeAt(clip, clip.start + t);
+      arr.push({ t, ...kf, [keyChannel]: value });
+    }
+    arr.sort((a, b) => a.t - b.t);
     renderAll();
     save();
-    flash('加了一个关键帧');
+    flash(keyChannel === 'volume' ? '加了一个音量点' : '加了一个关键帧');
   });
 
   cv.addEventListener('contextmenu', (ev) => {
@@ -3191,10 +3210,12 @@ function buildKeyCurve(clip, keys) {
     const hit = nearKey(p.x, p.y);
     if (!hit) return;
     snapshot();
-    keys.splice(keys.indexOf(hit), 1);
+    const arr = keysWrite();
+    arr.splice(arr.indexOf(hit), 1);
+    if (keyChannel === 'volume' && !arr.length) delete clip.volumeKeys;
     renderAll();
     save();
-    flash('删了一个关键帧');
+    flash(keyChannel === 'volume' ? '删了一个音量点' : '删了一个关键帧');
   });
 
   return wrap;
@@ -3557,17 +3578,27 @@ function renderInspector() {
   keyBox.innerHTML = `<div class="insp-keys-head"><span>关键帧 ${keys.length}</span></div>`;
   const addKey = document.createElement('button');
   addKey.className = 'ghost tiny';
-  addKey.textContent = '在播放头加关键帧';
+  addKey.textContent = keyChannel === 'volume' ? '在播放头加音量点' : '在播放头加关键帧';
   addKey.addEventListener('click', () => {
     snapshot();
-    const kf = keyframeAt(clip, state.time);
-    keys.push({ t: Math.max(0, Math.round((state.time - clip.start) * 100) / 100), ...kf });
-    keys.sort((a, b) => a.t - b.t);
+    const t = Math.max(0, Math.round((state.time - clip.start) * 100) / 100);
+    if (keyChannel === 'volume') {
+      const cur = (Array.isArray(clip.volumeKeys) && clip.volumeKeys.length)
+        ? volumeAt(clip, state.time)
+        : (clip.volume ?? 1);
+      const arr = Array.isArray(clip.volumeKeys) ? clip.volumeKeys : (clip.volumeKeys = []);
+      arr.push({ t, v: Math.round(cur * 100) / 100 });
+      arr.sort((a, b) => a.t - b.t);
+    } else {
+      const kf = keyframeAt(clip, state.time);
+      keys.push({ t, ...kf });
+      keys.sort((a, b) => a.t - b.t);
+    }
     renderAll();
     save();
   });
   keyBox.querySelector('.insp-keys-head').append(addKey);
-  keyBox.append(buildKeyCurve(clip, keys));
+  keyBox.append(buildKeyCurve(clip));
   for (const [i, k] of keys.entries()) {
     const line = document.createElement('div');
     line.className = 'insp-key';
@@ -4272,11 +4303,23 @@ async function batchExport(variants) {
   const bar = $('#tlExportBar');
   const fill = $('#tlExportFill');
   const text = $('#tlExportText');
+  const cancelBtn = $('#tlExportCancel');
+  let batchId = null;
   if (!Array.isArray(variants) || !variants.length) return;
   if (out) out.innerHTML = '<div class="row"><span>排队中…</span><span></span></div>';
   if (bar) bar.hidden = false;
   if (fill) fill.style.width = '0%';
   if (text) text.textContent = `多版本导出（${variants.length} 版）…`;
+  if (cancelBtn) {
+    cancelBtn.hidden = false;
+    cancelBtn.disabled = false;
+    cancelBtn.onclick = async () => {
+      if (!batchId) return;
+      cancelBtn.disabled = true;
+      if (text) text.textContent = '正在取消…';
+      try { await api('/api/export/batch/cancel', { id: batchId }); } catch { /* 可能已经结束 */ }
+    };
+  }
 
   const render = (st) => {
     const done = st.variants.filter((v) => v.status === 'done').length;
@@ -4284,7 +4327,8 @@ async function batchExport(variants) {
       out.innerHTML = st.variants.map((v) => `<div class="row"><span>${v.aspect || '原始'}</span><span>${
         v.status === 'done' ? `<a href="${v.file}" download>下载</a>`
           : v.status === 'failed' ? '失败'
-            : v.status === 'running' ? '导出中' : '排队中'
+            : v.status === 'cancelled' ? '已取消'
+              : v.status === 'running' ? '导出中' : '排队中'
       }</span></div>`).join('');
     }
     if (fill) fill.style.width = `${Math.round((done / st.variants.length) * 100)}%`;
@@ -4292,14 +4336,21 @@ async function batchExport(variants) {
   };
 
   try {
-    const { batchId } = await api('/api/export/batch', { project: state.project, variants });
+    const started = await api('/api/export/batch', { project: state.project, variants });
+    batchId = started.batchId;
     for (let i = 0; i < 900; i += 1) {
       await new Promise((r) => setTimeout(r, 1500));
       const st = await api('/api/export/batch?id=' + encodeURIComponent(batchId));
       render(st);
       if (!st.variants.some((v) => v.status === 'running' || v.status === 'waiting')) {
-        if (text) text.textContent = st.status === 'done' ? `多版本导出完成（${st.variants.length} 版）` : '部分版本失败';
-        flash(st.status === 'done' ? `多版本导出完成：${st.variants.length} 版` : '部分版本失败，看工具栏里的状态');
+        if (text) {
+          text.textContent = st.status === 'done'
+            ? `多版本导出完成（${st.variants.length} 版）`
+            : st.status === 'cancelled' ? '多版本导出已取消' : '部分版本失败';
+        }
+        if (st.status === 'done') flash(`多版本导出完成：${st.variants.length} 版`);
+        else if (st.status === 'cancelled') flash('多版本导出已取消');
+        else flash('部分版本失败，看工具栏里的状态');
         return;
       }
     }
@@ -4308,6 +4359,8 @@ async function batchExport(variants) {
     if (out) out.innerHTML = `<div class="row"><span>失败：${escapeHtml(e.message)}</span><span></span></div>`;
     if (text) text.textContent = `多版本导出失败：${e.message}`;
     if (bar) bar.hidden = false;
+  } finally {
+    if (cancelBtn) { cancelBtn.hidden = true; cancelBtn.onclick = null; }
   }
 }
 
@@ -5933,7 +5986,21 @@ function pipCornerAt(rect, x, y, W) {
   return null;
 }
 
-/** 悬停时光标提示：画中画可移动 / 可缩放 */
+/** 画中画的四边：拖边 = 裁切（角优先，边次之） */
+function pipEdgeAt(rect, x, y, W) {
+  if (!rect) return null;
+  const s = Math.max(8, W / 220);
+  const inX = x >= rect.x - s && x <= rect.x + rect.w + s;
+  const inY = y >= rect.y - s && y <= rect.y + rect.h + s;
+  if (!inX || !inY) return null;
+  if (Math.abs(x - rect.x) <= s) return 'w';
+  if (Math.abs(x - (rect.x + rect.w)) <= s) return 'e';
+  if (Math.abs(y - rect.y) <= s) return 'n';
+  if (Math.abs(y - (rect.y + rect.h)) <= s) return 's';
+  return null;
+}
+
+/** 悬停时光标提示：画中画可移动 / 可缩放 / 可裁切 */
 function updateCanvasCursor(x, y) {
   if (state.maskDraw) { canvas.style.cursor = 'crosshair'; return; }
   const W = canvas.width;
@@ -5944,6 +6011,8 @@ function updateCanvasCursor(x, y) {
     const pip = pipRect(sel.clip, W, H);
     const corner = pipCornerAt(pip, x, y, W);
     if (corner) { canvas.style.cursor = corner === 'ne' || corner === 'sw' ? 'nesw-resize' : 'nwse-resize'; return; }
+    const edge = pipEdgeAt(pip, x, y, W);
+    if (edge) { canvas.style.cursor = edge === 'n' || edge === 's' ? 'ns-resize' : 'ew-resize'; return; }
   }
   const hit = previewHitTest(x, y);
   if (!hit) { canvas.style.cursor = ''; return; }
@@ -5972,6 +6041,21 @@ canvas.addEventListener('pointerdown', (ev) => {
     };
     try { canvas.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
     canvas.style.cursor = 'nwse-resize';
+    ev.preventDefault();
+    return;
+  }
+  // 1b) 选中画中画的四条边：拖动 = 裁掉那一侧的源画面（框跟着缩，画面不变形）
+  const edge = sel && pipEdgeAt(selPip, x, y, W);
+  if (sel && edge) {
+    previewDrag = {
+      clip: sel.clip, hit: { track: sel.track, clip: sel.clip },
+      mode: 'pip-crop', edge,
+      x0: x, y0: y, f0: { ...sel.clip.frame },
+      c0: sel.clip.frame.crop ? { ...sel.clip.frame.crop } : { x: 0, y: 0, w: 1, h: 1 },
+      moved: false,
+    };
+    try { canvas.setPointerCapture(ev.pointerId); } catch { /* 忽略 */ }
+    canvas.style.cursor = edge === 'n' || edge === 's' ? 'ns-resize' : 'ew-resize';
     ev.preventDefault();
     return;
   }
@@ -6047,6 +6131,56 @@ canvas.addEventListener('pointermove', (ev) => {
     return;
   }
 
+  if (previewDrag.mode === 'pip-crop' && previewDrag.f0) {
+    const f = previewDrag.f0;
+    const c = previewDrag.c0;
+    const MIN = 0.05;
+    const edge = previewDrag.edge;
+    let fx = f.x;
+    let fy = f.y;
+    let fw = f.width;
+    let fh = f.height;
+    let cx = c.x;
+    let cy = c.y;
+    let cw = c.w;
+    let ch = c.h;
+
+    if (edge === 'w' || edge === 'e') {
+      const fromLeft = edge === 'w';
+      let nfw = fromLeft ? f.width - dx / W : f.width + dx / W;
+      nfw = clamp(nfw, MIN, fromLeft ? f.x + f.width : 1 - f.x);
+      // 保持画面比例：框缩多少，可见的源画面也缩多少，所以画面不变形
+      let nw = (nfw / Math.max(0.001, f.width)) * c.w;
+      const maxW = 1 - c.x;
+      if (nw > maxW) { nw = maxW; nfw = Math.max(MIN, (nw / Math.max(0.001, c.w)) * f.width); }
+      nw = Math.max(0.02, nw);
+      cw = nw;
+      cx = clamp(fromLeft ? c.x + (c.w - nw) : c.x, 0, Math.max(0, 1 - nw));
+      fx = fromLeft ? f.x + f.width - nfw : f.x;
+      fw = nfw;
+    } else if (edge === 'n' || edge === 's') {
+      const fromTop = edge === 'n';
+      let nfh = fromTop ? f.height - dy / H : f.height + dy / H;
+      nfh = clamp(nfh, MIN, fromTop ? f.y + f.height : 1 - f.y);
+      let nh = (nfh / Math.max(0.001, f.height)) * c.h;
+      const maxH = 1 - c.y;
+      if (nh > maxH) { nh = maxH; nfh = Math.max(MIN, (nh / Math.max(0.001, c.h)) * f.height); }
+      nh = Math.max(0.02, nh);
+      ch = nh;
+      cy = clamp(fromTop ? c.y + (c.h - nh) : c.y, 0, Math.max(0, 1 - nh));
+      fy = fromTop ? f.y + f.height - nfh : f.y;
+      fh = nfh;
+    }
+
+    const full = cx < 0.001 && cy < 0.001 && cw > 0.999 && ch > 0.999;
+    const next = { ...clip.frame, x: fx, y: fy, width: fw, height: fh };
+    if (full) delete next.crop;
+    else next.crop = { x: cx, y: cy, w: cw, h: ch };
+    clip.frame = next;
+    draw();
+    return;
+  }
+
   if (clip.kind === 'text') {
     clip.x = clamp(previewDrag.cx + dx / canvas.width, 0.02, 0.98);
     clip.y = clamp(previewDrag.cy + dy / canvas.height, 0.05, 0.98);
@@ -6067,9 +6201,11 @@ canvas.addEventListener('pointerup', () => {
     renderTracks();
     renderInspector();
     save();
-    flash(mode?.startsWith('pip')
-      ? '画中画的位置/大小已记进工程，导出会跟着变'
-      : '已在画面上移动：位置记进工程了，导出也会跟着变');
+    flash(mode === 'pip-crop'
+      ? '画中画裁切已记进工程（拖边裁掉那一侧，拖角才是缩放）'
+      : mode?.startsWith('pip')
+        ? '画中画的位置/大小已记进工程，导出会跟着变'
+        : '已在画面上移动：位置记进工程了，导出也会跟着变');
   }
 });
 

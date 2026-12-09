@@ -31,7 +31,7 @@ import { libraryStats, libraryItem, libraryFile, listLibrary } from './lib/libra
 import { expandToWords } from './lib/words.mjs';
 import { checkLut, listLuts, parseCube } from './lib/lut.mjs';
 import { renderFrame } from './lib/preview.mjs';
-import { getBatch, startBatchExport } from './lib/batch.mjs';
+import { cancelBatch, getBatch, startBatchExport } from './lib/batch.mjs';
 import { projectThumb } from './lib/project-thumb.mjs';
 import { cancelExportRun } from './lib/export.mjs';
 import { detectEncoders } from './lib/codec.mjs';
@@ -590,6 +590,13 @@ const server = createServer(async (req, res) => {
         .catch(fail);
 
       return sendJson(res, 202, { jobId: job.id });
+    }
+
+    if (req.method === 'POST' && pathname === '/api/export/batch/cancel') {
+      const body = await readBody(req);
+      const id = body.id ?? body.batchId;
+      if (!id) return sendJson(res, 400, { error: '缺少 id' });
+      return sendJson(res, 200, { ok: cancelBatch(id) });
     }
 
     if (req.method === 'POST' && pathname === '/api/export/cancel') {
