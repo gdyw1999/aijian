@@ -56,7 +56,7 @@ async function boot() {
     if (s.engine.connected) {
       setStatus('ok', '引擎已连');
     } else {
-      setStatus('bad', '引擎未连（阿杜没运行？）');
+      setStatus('bad', '引擎未连（视频助手没运行？）');
     }
     fillChatProvider(s);
     paintHint();
@@ -260,14 +260,14 @@ function escapeHtml(s) {
 
 async function refreshBrief() {
   el.refreshBrief.disabled = true;
-  el.projectBody.innerHTML = '<p class="hint">正在向阿杜要简报…</p>';
+  el.projectBody.innerHTML = '<p class="hint">正在向视频助手要简报…</p>';
   try {
     const r = await json('/api/brief', { method: 'POST' });
     renderBrief(r.text ?? '');
     setStatus(r.ok ? 'ok' : 'bad', r.ok ? '引擎已连 · 简报已读' : '简报读取失败');
   } catch (e) {
     el.projectBody.innerHTML = `<p class="hint">读不到：${escapeHtml(e.message)}</p>`;
-    setStatus('bad', '引擎未连（阿杜没运行？）');
+    setStatus('bad', '引擎未连（视频助手没运行？）');
   } finally {
     el.refreshBrief.disabled = false;
   }
