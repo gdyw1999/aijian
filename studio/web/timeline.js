@@ -219,7 +219,7 @@ async function refreshProjects() {
       const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
       row.innerHTML = `
         <img class="tl-project-thumb" alt="" loading="lazy" src="${thumbUrl}" />
-        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${(p.lastExportAt || (p.exports ?? 0) > 0) ? `<a class="tl-project-out" href="/api/export/download?file=${encodeURIComponent(p.lastExportFile ?? '')}" download title="${p.lastExportAt ? `最近出片：${new Date(p.lastExportAt).toLocaleString()}` : `已出 ${p.exports} 版`}（点这里下最近一版）">已出片${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</a>` : ''}</div>`;
+        <div class="tl-project-text"><b>${escapeHtml(p.name)}</b><span>${p.clips} 片段 · ${p.duration.toFixed(1)}s</span>${(p.lastExportAt || (p.exports ?? 0) > 0) ? `<a class="tl-project-out" href="/api/export/download?file=${encodeURIComponent(p.lastExportFile ?? '')}" download title="${p.lastExportAt ? `最近出片：${new Date(p.lastExportAt).toLocaleString()}` : `已出 ${p.exports} 版`}（点这里下最近一版）">已出片${p.lastExportAt ? ` ${new Date(p.lastExportAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}` : ''}${(p.exports ?? 0) > 1 ? ` ×${p.exports}` : ''}</a>` : ''}</div>`;
       row.querySelector('.tl-project-out')?.addEventListener('click', (e) => e.stopPropagation());
       const thumb = row.querySelector('.tl-project-thumb');
       thumb?.addEventListener('error', () => {
@@ -6549,6 +6549,16 @@ async function exportVideo() {
           markExported(jobId);
           if (j.path) {
             navigator.clipboard?.writeText(j.path).then(() => flash('成片路径已复制到剪贴板')).catch(() => {});
+            const copyName = $('#tlExportCopyName');
+            if (copyName) {
+              const name = String(j.path).split(/[\\/]/).pop() ?? '';
+              copyName.hidden = false;
+              copyName.onclick = () => {
+                navigator.clipboard?.writeText(name)
+                  .then(() => flash(`已复制文件名 ${name}`))
+                  .catch(() => flash('复制失败'));
+              };
+            }
           }
         }
         break;
@@ -6808,6 +6818,13 @@ function boot() {
     }
     box.append(head, wrap);
   };
+  const syncResetLabel = () => {
+    const resetBtn = document.querySelector('#helpResetCounts');
+    if (!resetBtn) return;
+    const num = Object.keys(readCounts()).length;
+    resetBtn.textContent = num ? `重置统计 · ${num}` : '重置统计';
+  };
+  syncResetLabel();
   const resetBtn = document.querySelector('#helpResetCounts');
   if (resetBtn) {
     resetBtn.addEventListener('click', () => {
@@ -6815,6 +6832,7 @@ function boot() {
       localStorage.removeItem(recentKey);
       renderFrequent();
       renderRecent();
+      syncResetLabel();
       flash('统计已重置');
     });
   }
@@ -6845,7 +6863,7 @@ function boot() {
     box.append(head, wrap);
   };
   renderRecent();
-  document.addEventListener('aijian:help-open', () => { renderFrequent(); renderRecent(); });
+  document.addEventListener('aijian:help-open', () => { syncResetLabel(); renderFrequent(); renderRecent(); });
   const helpActs = {
     play: () => { togglePlay(); },
     back: () => transportKey('j'),
@@ -6886,6 +6904,7 @@ function boot() {
         bumpCount(el.textContent.trim());
         renderFrequent();
         renderRecent();
+        syncResetLabel();
         flash(`试了一下：${el.textContent.trim()}`);
       }
     });
@@ -7016,6 +7035,49 @@ function boot() {
   $('#tlPlayhead')?.addEventListener('pointerdown', beginScrub);
   $('#tlScroll').addEventListener('scroll', () => { positionPlayhead(); renderMinimap(); });
   // 迷你刻度条：点哪儿跳哪儿
+  // 迷你条右键：音频闪避（duck）快捷开关
+  $('#tlMinimap')?.addEventListener('contextmenu', (e) => {
+    const p = state.project;
+    if (!p) return;
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const t = clamp(((e.clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
+    const audioClips = p.tracks.filter((x) => x.kind === 'audio').flatMap((x) => x.clips ?? []);
+    const hit = audioClips.find((c) => t >= c.start && t <= c.start + c.duration) ?? null;
+    const ducked = audioClips.filter((c) => c.duck);
+    closeTrackMenu();
+    const menu = document.createElement('div');
+    menu.className = 'tl-menu';
+    const item = (label, fn, cls = '') => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.addEventListener('click', () => { closeTrackMenu(); fn(); });
+      menu.append(b);
+      return b;
+    };
+    item(hit?.duck ? `关闭「${hit.label ?? '音频'}」的自动压低` : hit ? `开启「${hit.label ?? '音频'}」的自动压低` : '这里没有音频片段', () => {
+      if (!hit) { flash('这里没有音频片段'); return; }
+      snapshot();
+      if (hit.duck) { delete hit.duck; hit.volume = 1; } else { hit.duck = true; hit.volume = Math.min(hit.volume ?? 1, 0.35); }
+      renderAll();
+      save();
+      flash(hit.duck ? '已开启自动压低' : '已关闭自动压低');
+    });
+    item(`全部关闭自动压低（${ducked.length} 段）`, () => {
+      if (!ducked.length) { flash('现在没有自动压低的片段'); return; }
+      snapshot();
+      for (const c of ducked) { delete c.duck; c.volume = 1; }
+      renderAll();
+      save();
+      flash(`已关闭 ${ducked.length} 段的自动压低`);
+    }, 'danger');
+    document.body.append(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
+    menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+  });
+
   $('#tlMinimap')?.addEventListener('pointerdown', (e) => {
     const p = state.project;
     if (!p) return;
