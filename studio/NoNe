@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ai剪</title>
+<link rel="icon" href="/icon.png" />
+<link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/home.css" />
+  <link rel="stylesheet" href="skin.css" />
+</head>
+<body>
+
+<div id="homeShell">
+  <aside class="hs-rail">
+    <img class="hs-logo" src="/icon.png" alt="ai剪" />
+    <nav class="hs-nav">
+      <button class="hs-nav-btn active" data-page="home"><i>⌂</i><span>首页</span></button>
+      <button class="hs-nav-btn" data-page="settings"><i>✦</i><span>助手设置</span></button>
+      <button class="hs-nav-btn" data-page="market"><i>▤</i><span>模板广场</span></button>
+      <button class="hs-nav-btn" data-page="donate"><i>♥</i><span>打赏</span></button>
+      <button class="hs-nav-btn" id="hsCheckUpdate"><i>↻</i><span>检查更新</span></button>
+    </nav>
+    <div class="hs-rail-foot">完全免费 · 模板不锁 · 本地运行</div>
+  </aside>
+  <main class="hs-main">
+    <section class="hs-page" id="hsHome">
+      <div class="hs-create" id="hsCreate" role="button" tabindex="0">
+        <div class="hs-create-plus">＋</div>
+        <div class="hs-create-title">开始创作</div>
+        <div class="hs-create-sub">用模板，或者直接开一个空白工程 · 也可以把模板文件拖进窗口</div>
+        <input type="file" id="hsTplFile" accept=".motion,.zip" hidden />
+      </div>
+      <dialog id="hsCreateDialog" class="hs-dialog">
+        <h2>开始创作</h2>
+        <p class="hs-dialog-body">这次用模板，还是直接手搓？</p>
+        <div class="hs-choice-list">
+          <button class="hs-choice" id="hsPickTemplate">
+            <b>用 .motion 模板</b>
+            <span>选一个模板包，把自己的素材套进去出片</span>
+          </button>
+          <button class="hs-choice" id="hsPickBlank">
+            <b>不用模板，直接剪</b>
+            <span>进空白时间线，素材自己拖</span>
+          </button>
+        </div>
+        <div class="hs-dialog-foot">
+          <button class="ghost" id="hsCreateCancel">取消</button>
+        </div>
+      </dialog>
+      <div class="hs-alt">
+      <button class="hs-alt-card" id="hsReference">
+        <b>从参考片剪同款 →</b>
+        <span>给一条参考片，按镜头切分铺进时间线，接着改</span>
+      </button>
+    </div>
+
+    <div class="hs-recent-head"><h2>历史项目</h2><span class="hint" id="hsRecentCount"></span></div>
+      <div class="hs-recent" id="hsRecent"></div>
+    </section>
+
+    <section class="hs-page" id="hsSettings" hidden>
+      <div class="hs-page-head">
+        <h2>助手设置</h2>
+        <p class="hint">三种接法，任选一种让外部助手改时间线。</p>
+      </div>
+
+      <details class="hs-fold" open>
+        <summary><b>① 复制命令给外部助手</b><span class="hint">像阿杜那样，把命令粘给任何能跑 shell 的助手</span></summary>
+        <pre class="hs-code" id="hsMep"></pre>
+        <button class="ghost small" data-copy="hsMep">复制命令</button>
+      </details>
+
+      <details class="hs-fold" open>
+        <summary><b>② MCP 直连</b><span class="hint">把 ai剪 配成 MCP 服务器，助手直接读写时间线</span></summary>
+        <pre class="hs-code" id="hsMcp"></pre>
+        <button class="ghost small" data-copy="hsMcp">复制 MCP 配置</button>
+      </details>
+
+      <details class="hs-fold" open>
+        <summary><b>③ API 直连</b><span class="hint">填 API 地址和密钥，让 ai剪 自己会聊天</span></summary>
+        <div id="hsProviders" class="hs-providers"></div>
+        <button class="ghost small" id="hsAddProvider">＋ 添加模型供应商</button>
+        <form id="hsProviderForm" class="hs-form" hidden>
+          <label>Provider ID<input name="providerId" placeholder="acme-gateway" autocomplete="off" /></label>
+          <small class="hint">以小写字母开头的标识，在请求中唯一标识该供应商。</small>
+          <label>显示名称<input name="label" placeholder="显示名称" /></label>
+          <label>API 地址<input name="baseURL" placeholder="https://api.anthropic.com 或 https://api.deepseek.com/anthropic" /></label>
+          <label>API 协议
+            <select name="kind">
+              <option value="openai">OpenAI Chat Completions（POST /chat/completions）</option>
+              <option value="anthropic">Anthropic Messages（POST /v1/messages）</option>
+              <option value="gemini">Gemini（OpenAI 兼容端点，自动补 /openai）</option>
+            </select>
+          </label>
+          <p class="hint" style="margin:-4px 0 10px">Claude / Opus 官方和中转的 Anthropic 端点选第二项，地址填到域名即可（程序自己拼 /v1/messages）；OpenAI 兼容的中转站选第一项。</p>
+          <label>API 密钥<input name="apiKey" type="password" placeholder="输入 API 密钥" /></label>
+          <label>模型 ID<input name="model" placeholder="例如 claude-opus-4-5 / deepseek-chat / kimi-k3" /></label>
+          <div class="hs-form-actions">
+            <button class="ghost small" type="button" id="hsProviderCancel">取消</button>
+            <button class="hs-primary" type="submit" style="padding:8px 16px;font-size:13px">保存供应商</button>
+          </div>
+        </form>
+      </details>
+    </section>
+
+    <section class="hs-page" id="hsMarket" hidden>
+      <div class="hs-market">
+        <h2>模板广场</h2>
+        <p class="hint">去 MotionGit 找 .motion 模板与配套素材。</p>
+        <button class="hs-primary" id="hsOpenMotiongit">点击打开 MotionGit 官方网页</button>
+        <div class="hs-url"><code id="hsMotiongitUrl">https://motiongit.com</code><button class="ghost small" data-copy="hsMotiongitUrl">复制网址</button></div>
+        <p class="hint">如点击按钮无法跳转 MotionGit 官方网页，请手动在浏览器打开如下网址：<br /><code>https://motiongit.com</code></p>
+      </div>
+    </section>
+
+    <section class="hs-page" id="hsDonate" hidden>
+      <div class="hs-donate">
+        <img class="hs-qr" src="/donate-qr.png" alt="打赏二维码" />
+        <p class="hint hs-donate-note">ai剪是完全免费的 AI 可视化自动剪辑台，该打赏功能仅作自愿支持 ai剪 作者，对 ai剪 功能没有任何影响。</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="hsUpdateDialog" class="hs-dialog">
+    <h2 id="hsUpdateTitle">检查更新</h2>
+    <p id="hsUpdateBody" class="hs-dialog-body"></p>
+    <div class="hs-dialog-foot">
+      <a id="hsUpdateLink" class="hs-primary" href="#" target="_blank" rel="noopener" hidden>去下载</a>
+      <button class="ghost" id="hsUpdateClose">知道了</button>
+    </div>
+  </dialog>
+</div>
+<header class="topbar">
+  <img class="logo" src="/icon.png" alt="ai剪" />
+  <span class="brand-name">ai剪</span>
+  <button class="ghost small" id="backHome">首页</button>
+  <button class="ghost small" id="tlSaveTop">保存</button>
+  <div class="topbar-fill"></div>
+  <div class="status" id="status"><i></i><span>连接中…</span></div>
+  <select class="model-pick" id="modelPick" title="当前使用的模型"></select>
+</header>
+
+<main id="view-chat">
+  <aside class="panel" id="projectPanel">
+    <div class="panel-head">
+      <h2>当前工程</h2>
+      <button class="ghost small" id="refreshBrief">读工程</button>
+    </div>
+      <div class="assist" id="assistBlock">
+        <div class="gtitle">助手接入</div>
+        <p class="hint">三条路，任选一条让外部助手改时间线。现在用下拉里的「直接 API」，或把命令复制给别的助手。</p>
+        <button class="ghost small" id="copyMep" style="width:100%">复制命令（MEP）</button>
+        <button class="ghost small" id="copyMcp" style="width:100%;margin-top:6px">复制 MCP 直连命令</button>
+        <p class="hint" id="assistState" style="margin-top:6px"></p>
+      </div>
+    <div class="panel-body" id="projectBody">
+      <p class="hint">点「读工程」从阿杜拿一次简报。阿杜需要正在运行、并且打开了工程。</p>
+    </div>
+  </aside>
+
+  <section class="chat">
+    <div class="chat-bar">
+      <span class="chat-bar-label">模型</span>
+      <select id="chatProvider" class="chat-provider" title="用哪个供应商来聊"></select>
+      <span class="chat-bar-state" id="chatProviderState"></span>
+    </div>
+    <div class="messages" id="messages">
+      <article class="msg assistant">
+        <div class="who">阿杜助教</div>
+        <div class="bubble" id="chatHint">
+          说你想剪成什么样，我直接改时间线。<br />
+          默认是<b>演练模式</b>——它真会读写工程，但不花模型的钱。试试「剪掉开头 2 秒」。
+        </div>
+      </article>
+    </div>
+
+    <footer class="composer">
+      <textarea id="input" rows="3" placeholder="例如：把开头 2 秒的停顿剪掉，然后给我看看第一句字幕出来时的画面"></textarea>
+      <div class="composer-foot">
+        <span class="tip" id="tip">Enter 发送 · Shift+Enter 换行</span>
+        <button id="send">发送</button>
+      </div>
+    </footer>
+  </section></main>
+
+<main id="view-templates" hidden>
+  <aside class="panel">
+    <div class="panel-head">
+      <h2>模板包</h2>
+      <button class="ghost small" id="refreshTpl">刷新</button>
+    </div>
+    <div class="panel-body" id="tplList">
+      <p class="hint">正在查找 .motion…</p>
+    </div>
+  </aside>
+
+  <section class="workshop">
+    <div class="empty" id="tplEmpty">
+      <p>从上面选一个 <code>.motion</code> 包。</p>
+      <p class="hint">全部操作走包自带的官方助手，原件不动，工作副本在 <code>.work/</code>。</p>
+      <input id="tplPath" type="text" placeholder="或者直接粘贴 .motion 的完整路径" />
+    </div>
+
+    <div id="tplMain" hidden>
+      <header class="tpl-head">
+        <div>
+          <h2 id="tplName"></h2>
+          <p class="hint" id="tplMeta"></p>
+        </div>
+        <div class="tpl-actions">
+          <span class="badge" id="tplState">未开始</span>
+        </div>
+      </header>
+
+      <div class="steps-bar" id="stepsBar"></div>
+
+      <div class="progress" id="progress" hidden>
+        <div class="bar"><i></i></div>
+        <div class="ptext"><span id="progressLabel">准备中</span><span id="progressEta"></span></div>
+      </div>
+
+      <div class="tpl-grid">
+        <div class="form-col">
+          <h3>参数</h3>
+          <div id="paramsForm"></div>
+          <div class="form-foot">
+            <button class="ghost" id="saveParams">保存参数</button>
+            <span class="hint" id="paramsHint"></span>
+          </div>
+        </div>
+
+        <div class="preview-col">
+          <h3>预览与成片</h3>
+          <div id="stills" class="stills"><p class="hint">跑一遍「预览」才有画面。</p></div>
+          <div id="videoBox" class="video-box"></div>
+          <pre id="stepLog" class="step-log"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<main id="view-reference" hidden>
+  <aside class="panel">
+    <div class="panel-head"><h2>参考片</h2></div>
+    <div class="panel-body">
+      <p class="hint">把视频拖进这个页面（或拖进首页），会自动读出画布/帧率/切点；也可以点下面选文件，或者直接粘完整路径。</p>
+      <input id="refPath" type="text" placeholder="D:\...\reference.mp4" style="width:100%;margin:10px 0" />
+      <input id="refFile" type="file" accept="video/*,audio/*,.mp4,.mov,.mkv,.m4v,.webm,.avi,.flv,.ts" hidden />
+      <button class="ghost" id="refPick" style="width:100%;margin-bottom:8px">选择视频文件…</button>
+      <button id="refAnalyze" style="width:100%">分析这条片子</button>
+      <button class="ghost" id="refTimeline2" style="width:100%;margin-top:8px">直接切进时间线</button>
+
+      <div style="margin-top:22px">
+        <div class="gtitle">量某块区域的变化（可选）</div>
+        <p class="hint">roi 写成 x,y,w,h；不填就跳过这项。</p>
+        <input id="refRoi" type="text" placeholder="0,360,576,180" style="width:100%;margin:6px 0" />
+        <button class="ghost" id="refRegion" style="width:100%">量这块的变化</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="workshop">
+    <div id="refEmpty" class="empty">
+      <p>把参考片拖进来，或点左边「选择视频文件」。</p>
+      <p class="hint">会给出：画布/帧率/时长、切点判读、清晰带位置与稳定度；再点「切进时间线」就能照它的节奏剪。</p>
+    </div>
+
+    <div id="refMain" hidden>
+      <header class="tpl-head">
+        <div>
+          <h2 id="refName"></h2>
+          <p class="hint" id="refMeta"></p>
+        </div>
+        <div class="tpl-actions">
+          <button class="ghost" id="refToChat">带入对话</button>
+          <button class="ghost" id="refScaffold">生成 Motion 工程</button>
+          <button class="ghost" id="refPlan">让 AI 拆解</button>
+          <button id="refTimeline">切进时间线</button>
+        </div>
+        <div class="ref-opts">
+          <label class="hint"><input type="checkbox" id="refAsr" checked /> 识别台词</label>
+          <label class="hint"><input type="checkbox" id="refVision" checked /> 看画面</label>
+          <select id="refVisionProvider" title="用哪个模型看画面"></select>
+        </div>
+      </header>
+
+      <div id="refFacts" class="ref-facts"></div>
+      <pre id="refBrief" class="step-log"></pre>
+      <div id="refRegionOut"></div>
+    </div>
+  </section>
+</main>
+
+<main id="view-timeline" hidden>
+  <aside class="panel tl-side">
+    <div class="panel-head">
+      <h2>工程</h2>
+      </div>
+    <div class="panel-body">
+      <div class="asset-tabs" id="assetTabs">
+        <button data-tab="media" class="on">素材</button>
+        <button data-tab="music">音乐</button>
+        <button data-tab="sfx">音效</button>
+        <button data-tab="sticker">贴纸</button>
+        <button data-tab="text">文本</button>
+      </div>
+      <input id="tlName" type="text" placeholder="工程名" />
+      <details class="tl-fold">
+        <summary>工程列表</summary>
+        <div id="tlProjects" class="tl-projects"></div>
+      </details>
+
+      <div class="gtitle" style="margin-top:20px">导入素材</div>
+      <div class="tl-drop" id="tlDrop">
+        <b>＋ 导入素材</b>
+        <span>把视频 / 图片 / 音乐拖到这里，或点击选文件</span>
+      </div>
+      <input id="tlFileInput" type="file" multiple accept="video/*,audio/*,image/*" style="display:none" />
+      <button id="tlLibraryOpen" class="ghost small" style="width:100%">素材库（OpenFilm 精选）</button>
+      <details class="tl-adv">
+        <summary>更多导入方式</summary>
+        <input id="tlMediaPath" type="text" placeholder="贴本机文件完整路径" />
+        <div class="media-btns">
+          <button id="tlAddMedia" style="flex:1">按路径加入</button>
+          <button id="tlPickFile" class="ghost small">选文件</button>
+        </div>
+        <button id="tlCheckMedia" class="ghost small" style="width:100%">检查素材是否还在</button>
+      </details>
+      <div id="tlMediaList" class="tl-media"></div>
+    </div>
+  </aside>
+
+  <div id="libPanel" class="lib-panel" hidden>
+    <div class="lib-head">
+      <b>素材库</b>
+      <span id="libCount" class="hint"></span>
+      <button id="libRecentClear" class="ghost small" hidden>清空最近</button>
+      <button id="libClose" class="ghost small">关闭</button>
+    </div>
+    <div class="lib-tabs" id="libTabs"></div>
+    <input id="libSearch" type="text" placeholder="搜音乐 / 音效 / 贴纸 / 滤镜…" />
+    <p class="hint lib-src">来自 OpenFilm 社区素材库（CC0 / MIT），点击即可加入时间线。</p>
+    <div id="libList" class="lib-list"></div>
+  </div>
+
+  <section class="tl-main">
+    <div class="tl-stage">
+      <canvas id="tlCanvas" width="960" height="540"></canvas>
+    </div>
+
+    <div class="tl-transport">
+      <button id="tlPlay" class="tl-play">▶</button>
+      <span class="mono" id="tlTime">00:00.00</span>
+      <span class="hint mono" id="tlDur">/ 00:30.00</span>
+      <button class="ghost small" id="tlUndo" title="撤销上一步（Ctrl+Z）">↶ 撤销</button>
+      <button class="ghost small" id="tlRedo" title="重做（Ctrl+Shift+Z）">↷</button>
+      <button class="ghost small" id="tlMore" title="展开/收起编辑工具">编辑工具</button>
+      <div class="spacer"></div>
+    <div class="tl-batch" id="tlBatchOut"></div>
+      <button class="ghost small" id="tlSnap" title="拖动时自动贴齐剪辑点/播放头/标记；按住 Alt 临时关闭">吸附</button>
+      <button class="ghost small" id="tlBlade" title="剃刀：点片段切开（C）">剃刀</button>
+      <button class="ghost small" id="tlSplit" title="在播放头切开（S）">切开</button>
+      <button class="ghost small" id="tlRipple" title="波纹删除：后面的片段前移（Shift+Delete）">波纹删除</button>
+      <button class="ghost small" id="tlDelete">删除</button>
+      <button class="ghost small" id="tlGroup" title="把选中片段绑成一组（Shift+点击可多选）">成组</button>
+      <button class="ghost small" id="tlUngroup" title="解除分组">解组</button>
+      <button class="ghost small" id="tlAuto" title="用素材库的素材自动切片加转场">一键成片</button>
+      <button class="ghost small" id="tlMeters" title="量一下各条音轨的峰值和平均电平">电平</button>
+      <button class="ghost small" id="tlAlbum" title="把一批图片做成相册视频（自动推拉+转场）">相册</button>
+      <button class="ghost small" id="tlBatch" title="一次导出横屏/竖屏/方形">多版本</button>
+      <button class="ghost small" id="tlProxy" title="给大素材生成 720p 代理，预览更顺；出片仍用原片">代理</button>
+      <button class="ghost small" id="tlMusic" title="按工程时长铺满音乐，有人声时自动压低">配乐</button>
+      <button class="ghost small" id="tlPack" title="把同一时间窗口的片段打包成嵌套序列">打包</button>
+      <button class="ghost small" id="tlExplode" title="把嵌套序列还原成片段">拆开</button>
+      <button class="ghost small" id="tlSubs" title="字幕工作台">字幕台</button>
+      <button class="ghost small" id="tlTransition" title="与同轨前一段交叉溶解">转场</button>
+      <button class="ghost small" id="tlMarker" title="加标记（M）">标记</button>
+      <button class="ghost small" id="tlZoomOut">−</button>
+      <span class="hint mono" id="tlZoomLabel">60 px/s</span>
+      <button class="ghost small" id="tlZoomIn">＋</button>
+      <select id="tlCodec" title="出片编码：自动会优先用显卡（NVENC/QSV/AMF），失败自动回退 CPU">
+        <option value="auto">自动（硬件，更快/文件更大）</option>
+        <option value="cpu" selected>CPU（体积小）</option>
+      </select>
+      <button id="tlExport">导出成片</button>
+    </div>
+
+    <div class="tl-timeline">
+      <div class="tl-scroll" id="tlScroll">
+        <div class="tl-content" id="tlContent">
+          <div class="tl-ruler" id="tlRuler"></div>
+          <div class="tl-tracks" id="tlTracks"></div>
+        </div>
+      </div>
+      <div class="tl-playhead" id="tlPlayhead"></div>
+    </div>
+
+    <div class="tl-tip" id="tlTip"></div>
+    <div class="tl-export" id="tlExportBar" hidden>
+      <div class="bar"><i id="tlExportFill"></i></div>
+      <span class="hint" id="tlExportText">导出中…</span>
+      <a id="tlExportLink" class="ghost small" href="#" hidden download>下载成片</a>
+      <button id="tlExportReveal" class="ghost small" type="button" hidden>打开文件夹</button>
+      <button id="tlExportPause" class="ghost small" type="button" hidden>暂停排队</button>
+      <button id="tlExportCancel" class="ghost small" type="button" hidden>取消</button>
+    </div>
+  </section>
+
+  <aside class="tl-assist" id="tlAssist">
+    <div class="tl-assist-tabs">
+      <button class="on" data-assist="chat">AI 助手</button>
+      <button data-assist="insp">属性</button>
+      <button data-assist="tpl">模板</button>
+    </div>
+    <div id="tlChatHost"></div>
+    <div id="tlInspHost" hidden></div>
+    <div id="tlTplHost" hidden></div>
+  </aside>
+
+  <aside class="tl-inspector">
+    <div class="panel-head"><h2>属性</h2></div>
+    <div class="tl-insp-body" id="tlInspBody"><p class="hint">选中一个片段。</p></div>
+  </aside>
+</main>
+
+
+<dialog id="subDialog" class="subs-dialog">
+  <div class="subs">
+    <header class="subs-head">
+      <h2>字幕工作台</h2>
+      <span class="hint" id="subCount">0 条</span>
+    </header>
+
+    <div class="subs-tools">
+      <label class="ghost small file-btn">导入 SRT<input type="file" id="subImport" accept=".srt,.txt" hidden /></label>
+      <button class="ghost small" id="subExport">导出 SRT</button>
+      <label class="subs-shift">整体平移
+        <input type="number" id="subShift" value="0.2" step="0.1" /> 秒
+        <button class="ghost small" id="subShiftGo">应用</button>
+      </label>
+      <label class="subs-shift">样式
+        <select id="subStyle">
+          <option value="plain">白字黑边</option>
+          <option value="box">黑底条</option>
+          <option value="yellow">黄字</option>
+          <option value="blue">蓝底</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="subs-tools subs-batch">
+      <label class="hint"><input type="checkbox" id="subAll" /> 全选</label>
+      <button class="ghost small" id="subDelSel">删除选中</button>
+      <label class="subs-shift">查找 <input type="text" id="subFind" placeholder="要找的字" /></label>
+      <label class="subs-shift">替换 <input type="text" id="subReplace" placeholder="换成（可留空）" /></label>
+      <button class="ghost small" id="subReplaceGo">替换</button>
+      <span class="hint">不勾选则全表替换</span>
+    </div>
+
+    
+    <div class="subs-asr">
+      <div class="subs-asr-head">本地识别 <span class="hint">本地 whisper · 素材不出机器</span></div>
+      <div class="subs-tools">
+        <label>语言
+          <select id="subLang">
+            <option value="zh">中文</option>
+            <option value="en">英语</option>
+            <option value="auto">自动</option>
+          </select>
+        </label>
+        <label>模型
+          <select id="subModel"><option value="base">base（默认）</option></select>
+        <button class="ghost small" id="subModels" title="管理本地模型">更多模型</button>
+        </label>
+        <select id="subWordMode" title="识别出来的字幕怎么排">
+          <option value="line">整句</option>
+          <option value="split">逐词切条</option>
+          <option value="karaoke">整句高亮</option>
+        </select>
+        <button class="ghost small" id="subAsr">识别当前视频</button>
+        <span class="hint" id="subAsrState"></span>
+      </div>
+    </div>
+
+    <div class="asr-models" id="asrModelList"></div>
+
+    <div class="subs-gen">
+      <textarea id="subText" rows="3" placeholder="粘贴一段文字，按句号/换行切成字幕，从播放头开始铺开"></textarea>
+      <div class="subs-gen-foot">
+        <label>每条 <input type="number" id="subPer" value="3" step="0.5" min="0.5" /> 秒</label>
+        <button class="ghost small" id="subGen">由文本生成</button>
+      </div>
+    </div>
+
+    <div class="subs-list" id="subList"><p class="hint">字幕轨上还没有片段。</p></div>
+
+    <div class="dialog-foot">
+      <button class="ghost" id="subClose">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="exportDialog" class="hs-dialog">
+  <h2>导出成片</h2>
+  <div class="export-form">
+    <label>画幅
+      <select id="exAspect">
+        <option value="">跟随工程</option>
+        <option value="16:9">16:9 横屏</option>
+        <option value="9:16">9:16 竖屏</option>
+        <option value="1:1">1:1 方形</option>
+        <option value="4:5">4:5 竖版</option>
+      </select>
+    </label>
+    <label>填充
+      <select id="exFit">
+        <option value="contain">留黑</option>
+        <option value="cover">铺满裁切</option>
+      </select>
+    </label>
+    <label>字幕样式
+      <select id="exStyle">
+        <option value="plain">白字黑边</option>
+        <option value="box">黑底条</option>
+        <option value="yellow">黄字</option>
+        <option value="blue">蓝底</option>
+      </select>
+    </label>
+  </div>
+  <div class="export-extra">
+    <span class="hint">一次多出几版</span>
+    <label><input type="checkbox" class="exv" value="16:9" /> 16:9</label>
+    <label><input type="checkbox" class="exv" value="9:16" /> 9:16</label>
+    <label><input type="checkbox" class="exv" value="1:1" /> 1:1</label>
+    <label><input type="checkbox" class="exv" value="4:5" /> 4:5</label>
+    <span class="hint">勾了就排队一起出，出完逐个给下载链接</span>
+  </div>
+  <label class="export-autoopen"><input type="checkbox" id="exAutoOpen" /> 出完自动打开文件夹</label>
+    <div class="export-check" id="exCheck"></div>
+    <div class="hs-dialog-foot">
+      <button class="ghost" id="exCancel">取消</button>
+      <button class="hs-primary" id="exStart">开始导出</button>
+    </div>
+</dialog>
+
+<script src="/ask.js"></script>
+<script type="module" src="/app.js"></script>
+<script type="module" src="/workshop.js"></script>
+<script type="module" src="/reference.js"></script>
+<script type="module" src="/home.js"></script>
+<script type="module" src="/timeline.js"></script>
+</body>
+</html>
+
+
+
+

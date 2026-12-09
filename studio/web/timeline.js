@@ -3231,10 +3231,25 @@ function buildKeyCurve(clip) {
     }
     snapshot();
     let moved = false;
+    // 拖的是框选中的点 → 整组一起动（时间/数值同样平移）
+    const group = picked.has(hit) && picked.size > 1 ? [...picked] : null;
+    const origins = group ? group.map((k) => ({ k, t: k.t, v: keyCurveValue(k, keyChannel) })) : null;
+    const startT = tOf(p.x);
+    const startV = vOf(p.y);
     const move = (e2) => {
       const q = ptOf(e2);
-      hit.t = Math.round(tOf(q.x) * 100) / 100;
-      hit[propName()] = Math.round(vOf(q.y) * 1000) / 1000;
+      if (group) {
+        const cfg = cfgOf();
+        const dt = tOf(q.x) - startT;
+        const dv = vOf(q.y) - startV;
+        for (const o of origins) {
+          o.k.t = Math.round(clamp(o.t + dt, 0, dur()) * 100) / 100;
+          o.k[propName()] = Math.round(clamp(o.v + dv, cfg.min, cfg.max) * 1000) / 1000;
+        }
+      } else {
+        hit.t = Math.round(tOf(q.x) * 100) / 100;
+        hit[propName()] = Math.round(vOf(q.y) * 1000) / 1000;
+      }
       moved = true;
       keysWrite().sort((a, b) => a.t - b.t);
       paint();
@@ -4420,7 +4435,7 @@ async function batchExport(variants) {
   if (!Array.isArray(variants) || !variants.length) return;
   if (out) out.innerHTML = '<div class="row"><span>排队中…</span><span></span></div>';
   if (bar) bar.hidden = false;
-  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; }
+  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; revealBtn.textContent = '打开文件夹'; }
   if (fill) fill.style.width = '0%';
   if (text) text.textContent = `多版本导出（${variants.length} 版）…`;
   if (cancelBtn) {
@@ -4489,13 +4504,21 @@ async function batchExport(variants) {
             ? `多版本导出完成（${st.variants.length} 版）`
             : st.status === 'cancelled' ? '多版本导出已取消' : '部分版本失败';
         }
-        const finished = st.variants.find((v) => v.status === 'done' && v.file);
-        if (finished && revealBtn) {
-          const name = decodeURIComponent(String(finished.file).split('file=')[1] ?? '');
+        const dones = st.variants.filter((v) => v.status === 'done' && v.file);
+        if (dones.length && revealBtn) {
           revealBtn.hidden = false;
-          revealBtn.onclick = () => api('/api/export/reveal', { file: name })
-            .catch((e) => flash('打开文件夹失败：' + e.message));
-          if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { file: name }).catch(() => {});
+          if (dones.length > 1) {
+            revealBtn.textContent = '打开全部';
+            revealBtn.onclick = () => api('/api/export/reveal', { folder: true })
+              .catch((e) => flash('打开文件夹失败：' + e.message));
+            if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { folder: true }).catch(() => {});
+          } else {
+            const name = decodeURIComponent(String(dones[0].file).split('file=')[1] ?? '');
+            revealBtn.textContent = '打开文件夹';
+            revealBtn.onclick = () => api('/api/export/reveal', { file: name })
+              .catch((e) => flash('打开文件夹失败：' + e.message));
+            if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { file: name }).catch(() => {});
+          }
         }
         if (st.status === 'done') flash(`多版本导出完成：${st.variants.length} 版`);
         else if (st.status === 'cancelled') flash('多版本导出已取消');
@@ -4868,6 +4891,8 @@ function pushLibRecent(item) {
 function renderLibTabs() {
   const box = $('#libTabs');
   if (!box) return;
+  const clearBtn = $('#libRecentClear');
+  if (clearBtn) clearBtn.hidden = libRecentList().length === 0;
   box.innerHTML = '';
   const counts = state.library?.counts ?? {};
   const recent = libRecentList();
@@ -5593,7 +5618,7 @@ async function exportVideo() {
   const cancelBtn = $('#tlExportCancel');
   bar.hidden = false;
   link.hidden = true;
-  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; }
+  if (revealBtn) { revealBtn.hidden = true; revealBtn.onclick = null; revealBtn.textContent = '打开文件夹'; }
   fill.style.width = '0%';
   text.textContent = '导出中…';
   let jobId = null;
@@ -5716,6 +5741,13 @@ function boot() {
   });
   $('#libClose')?.addEventListener('click', () => { $('#libPanel').hidden = true; if (libAudio) { libAudio.pause(); libAudio = null; } });
   $('#libSearch')?.addEventListener('input', () => renderLibList(true));
+  $('#libRecentClear')?.addEventListener('click', () => {
+    localStorage.removeItem(LIB_RECENT_KEY);
+    if (state.libCat === 'recent') state.libCat = 'all';
+    renderLibTabs();
+    renderLibList(true);
+    flash('最近使用记录已清空');
+  });
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('#libPanel')?.hidden) { $('#libPanel').hidden = true; if (libAudio) { libAudio.pause(); libAudio = null; } }
   });
@@ -6368,6 +6400,22 @@ canvas.addEventListener('pointermove', (ev) => {
       fh = nfh;
     }
 
+    // 锁定比例：拖横边时高按比例跟着变（锚在顶边/左边），拖竖边反之
+    if (localStorage.getItem('aijian.cropLock') === '1') {
+      if (edge === 'w' || edge === 'e') {
+        const ratio = c.h / Math.max(0.001, c.w);
+        const nh = clamp(cw * ratio, 0.02, Math.max(0.02, 1 - c.y));
+        ch = nh;
+        cy = clamp(c.y, 0, Math.max(0, 1 - nh));
+        if (!previewDrag.alt) fh = clamp(f.height * (nh / Math.max(0.001, c.h)), MIN, 1 - fy);
+      } else {
+        const ratio = c.w / Math.max(0.001, c.h);
+        const nw2 = clamp(ch * ratio, 0.02, Math.max(0.02, 1 - c.x));
+        cw = nw2;
+        cx = clamp(c.x, 0, Math.max(0, 1 - nw2));
+        if (!previewDrag.alt) fw = clamp(f.width * (nw2 / Math.max(0.001, c.w)), MIN, 1 - fx);
+      }
+    }
     // 按住 Alt = 只裁不缩：框不动，只改取源画面的一块（画面被放大填满）
     if (previewDrag.alt) { fx = f.x; fy = f.y; fw = f.width; fh = f.height; }
     const full = cx < 0.001 && cy < 0.001 && cw > 0.999 && ch > 0.999;

@@ -617,6 +617,16 @@ const server = createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/export/reveal') {
       const body = await readBody(req);
+      // 只要文件夹（多版本出片这种一次好几个文件）
+      if (body.folder || body.all) {
+        mkdirSync(EXPORT_ROOT, { recursive: true });
+        try {
+          spawn('explorer.exe', [EXPORT_ROOT], { detached: true, windowsHide: false }).unref();
+        } catch (e) {
+          return sendJson(res, 500, { error: e.message });
+        }
+        return sendJson(res, 200, { ok: true, path: EXPORT_ROOT });
+      }
       const id = body.id ?? null;
       let full = null;
       if (id) {
