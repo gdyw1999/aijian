@@ -1046,6 +1046,7 @@ function openClipMenu(e, track, clip) {
   item(`起点对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('start'));
   item(`结尾对齐到播放头（${t.toFixed(2)}s）`, () => alignSelectionToPlayhead('end'));
   item('贴到上一段结尾', () => snapSelectionToPrevious());
+  item('贴到下一段开头', () => snapSelectionToNext());
   sep();
   item(`加溶解转场（${count} 段）`, () => batchTransition());
   item(`淡入淡出 0.3s（${count} 段）`, () => batchFade());
@@ -1090,6 +1091,7 @@ function openTimelineMenu(e, atTime) {
   item('跳到片头　Home', () => setTime(0));
   item('跳到片尾　End', () => setTime(state.project?.duration ?? 0));
   item('在播放头加标记　M', () => { seek(); addMarker(); });
+  item(`按标记切分（${(state.project?.markers ?? []).length} 个）`, () => splitAtMarkers());
   if (state.selected || state.extra.size) {
     item('取消选择', () => { state.selected = null; state.extra.clear(); renderAll(); });
   }
@@ -1098,6 +1100,23 @@ function openTimelineMenu(e, atTime) {
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
   menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
+}
+
+/** 在每个标记处把同轨的片段切开 */
+function splitAtMarkers() {
+  const markers = (state.project.markers ?? []).slice().sort((a, b) => a.t - b.t);
+  if (!markers.length) { flash('先加标记（M）'); return; }
+  snapshot();
+  let cuts = 0;
+  for (const track of state.project.tracks) {
+    for (const m of markers) {
+      const clip = track.clips.find((c) => m.t > c.start + 0.05 && m.t < c.start + c.duration - 0.05);
+      if (clip) { splitClipAt(track, clip, m.t); cuts += 1; }
+    }
+  }
+  renderAll();
+  save();
+  flash(cuts ? `按 ${markers.length} 个标记切了 ${cuts} 刀` : '标记处没有片段可切');
 }
 
 /** 加一条空轨；视频加在最上面，音频/字幕加在最后 */
@@ -1110,6 +1129,25 @@ function addEmptyTrack(kind) {
   renderAll();
   save();
   flash(`加了「${track.name}」`);
+}
+
+/** 把选中片段贴到下段开头（这一段结尾正好接下一段） */
+function snapSelectionToNext() {
+  const items = selectionClips();
+  if (!items.length) { flash('先选一个片段'); return; }
+  snapshot();
+  let moved = 0;
+  for (const { track, clip } of items) {
+    const next = track.clips
+      .filter((c) => c !== clip && c.start >= clip.start + clip.duration - 0.001)
+      .sort((a, b) => a.start - b.start)[0];
+    if (!next) continue;
+    clip.start = Math.round(Math.max(0, next.start - clip.duration) * 100) / 100;
+    moved += 1;
+  }
+  renderAll();
+  save();
+  flash(moved ? `${moved} 段贴到下一段开头` : '后面没有别的片段');
 }
 
 /** 把选中片段贴到同轨上一段的结尾 */
@@ -1819,6 +1857,7 @@ function setEdgeFade(left, right) {
 let panBoost = 1;   // 边缘滚动速度档位：Shift ×3、Alt ×0.5
 
 function beginScrub(e) {
+  if (e.button !== undefined && e.button !== 0) return;   // 右键留给菜单，别开始拖播放头
   state.fastPreview = true;
   e.preventDefault?.();
   const scroller = $('#tlScroll');
@@ -3078,7 +3117,8 @@ function renderTransport() {
   }
   const rateTag = $('#tlRate');
   if (rateTag) {
-    const active = playRate !== 1 || playSpeed !== 1 || playDir < 0;
+    // 播放时一直显示当前倍速（暂停且 1× 时隐藏）
+    const active = state.playing || playRate !== 1;
     rateTag.hidden = !active;
     if (active) rateTag.textContent = playDir < 0 ? `倒放 ${playSpeed}×` : `${playRate * playSpeed}×`;
   }
@@ -3267,7 +3307,9 @@ function addMarker() {
   p.markers.push({ id: uid('m'), t: Math.round(state.time * 100) / 100, label: fmt(state.time) });
   p.markers.sort((a, b) => a.t - b.t);
   renderRuler();
+  renderMarkerList();
   save();
+  flash(`加了标记 ${fmt(state.time)}`);
 }
 
 /** 把整片缩放到刚好铺满视口 */
@@ -3290,12 +3332,20 @@ function renderMarkerList() {
   const box = $('#tlMarkerList');
   if (!box) return;
   const markers = state.project?.markers ?? [];
-  box.hidden = !markers.length;
+  // 没有标记也显示表头（带 + 按钮），否则永远没法从列表里加第一个
+  box.hidden = !state.project;
   box.innerHTML = '';
-  if (!markers.length) return;
+  if (!state.project) return;
   const head = document.createElement('div');
   head.className = 'insp-sep mk-head';
-  head.textContent = `标记 ${markers.length}`;
+  head.innerHTML = `<span>标记 ${markers.length}</span>`;
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'mk-add';
+  add.textContent = '+';
+  add.title = '在播放头加一个标记（M）';
+  add.addEventListener('click', (e) => { e.stopPropagation(); addMarker(); });
+  head.append(add);
   box.append(head);
   for (const m of markers) {
     const rowEl = document.createElement('div');
@@ -3303,8 +3353,8 @@ function renderMarkerList() {
     const go = document.createElement('button');
     go.type = 'button';
     go.className = 'mk-time';
-    go.textContent = fmt(m.t);
-    go.title = '跳到这个标记';
+    go.textContent = m.label || fmt(m.t);
+    go.title = `跳到 ${fmt(m.t)}（双击改名）`;
     go.addEventListener('click', (e) => {
       e.stopPropagation();
       setTime(m.t);
@@ -3330,6 +3380,16 @@ function renderMarkerList() {
       renderAll();
       save();
       flash('删掉一个标记');
+    });
+    go.addEventListener('dblclick', async (e) => {
+      e.stopPropagation();
+      const name = await window.askText?.('给这个标记起个名字', m.label || fmt(m.t), { title: '重命名标记' });
+      if (name == null) return;
+      snapshot();
+      m.label = String(name).trim() || fmt(m.t);
+      renderAll();
+      save();
+      flash('标记改名了');
     });
     rowEl.append(go, del);
     box.append(rowEl);

@@ -1004,3 +1004,19 @@ button.tl-play { flex: 0 0 34px; }
   cursor: pointer;
 }
 .mk-row .mk-del:hover { color: #ff7b7b; border-color: #5a2b2b; background: #24161a; }
+
+/* 标记列表表头：标题 + 加号 */
+.mk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mk-head .mk-add {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(124, 108, 255, .45);
+  background: rgba(124, 108, 255, .16);
+  color: #cfc6ff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mk-head .mk-add:hover { background: rgba(124, 108, 255, .3); border-color: rgba(124, 108, 255, .8); }
