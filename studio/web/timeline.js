@@ -1110,6 +1110,7 @@ function openTimelineMenu(e, atTime) {
 async function openSubsReplace() {
   const texts = state.project.tracks.filter((t) => t.kind === 'text').flatMap((t) => t.clips ?? []);
   if (!texts.length) { flash('没有字幕轨'); return; }
+  const sel = selectedClip();
   const r = await window.askForm?.({
     title: '字幕查找替换',
     message: `共 ${texts.length} 条字幕`,
@@ -1117,19 +1118,39 @@ async function openSubsReplace() {
     fields: [
       { name: 'find', label: '查找', placeholder: '要查找的文字' },
       { name: 'with', label: '替换为', placeholder: '留空则删除匹配的文字' },
+      { name: 'regex', label: '按正则匹配（r.Replace 语法）', type: 'checkbox', value: false },
+      {
+        name: 'scope',
+        label: '范围',
+        type: 'select',
+        value: 'all',
+        options: [
+          { value: 'all', label: '全部字幕' },
+          ...(sel && sel.clip.kind === 'text' ? [{ value: 'sel', label: `只看选中的那条（${sel.clip.label ?? '字幕'}）` }] : []),
+        ],
+      },
     ],
   });
   if (!r) return;
   const find = String(r.find ?? '');
   if (!find) { flash('查找内容不能为空'); return; }
   const withText = String(r.with ?? '');
+  const useRegex = Boolean(r.regex);
+  const pool = r.scope === 'sel' && sel && sel.clip.kind === 'text' ? [sel.clip] : texts;
+  let regex = null;
+  if (useRegex) {
+    try { regex = new RegExp(find, 'g'); }
+    catch (err) { flash(`正则写错了：${err.message}`); return; }
+  }
+  const matchesIn = (src) => (useRegex ? (src.match(regex) ?? []).length : src.split(find).length - 1);
   let hits = 0;
   snapshot();
-  for (const c of texts) {
+  for (const c of pool) {
     const src = String(c.text ?? '');
-    if (!src.includes(find)) continue;
-    c.text = src.split(find).join(withText);
-    hits += src.split(find).length - 1;
+    const count = matchesIn(src);
+    if (!count) continue;
+    c.text = useRegex ? src.replace(regex, withText) : src.split(find).join(withText);
+    hits += count;
   }
   if (!hits) { flash('没有匹配的字幕'); return; }
   renderAll();
@@ -2128,6 +2149,8 @@ if (typeof location !== 'undefined' && location.search.includes('bench=1')) {
       renderMediaList,
       undo,
       redo,
+      markExported,
+      preflight,
     };
   });
 }
@@ -6186,6 +6209,25 @@ async function initCodecSelect() {
 }
 
 /** 导出前先确认画面设置：画幅 / 填充 / 字幕样式 */
+/** 导出成功后，在片尾留一个「已出片」标记（同名只保留最新一条） */
+function markExported() {
+  const p = state.project;
+  if (!p) return;
+  const d = new Date();
+  const pad = (x) => String(x).padStart(2, '0');
+  p.markers = (p.markers ?? []).filter((m) => !String(m.label ?? '').startsWith('已出片'));
+  p.markers.push({
+    id: uid('m'),
+    t: Math.round(Math.max(0, (p.duration ?? 0) - 0.06) * 100) / 100,
+    label: `已出片 ${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  });
+  p.markers.sort((a, b) => a.t - b.t);
+  renderRuler();
+  renderMarkerList();
+  renderMinimap();
+  save();
+}
+
 /** 导出前体检：空轨、字幕太快、音频被静音 */
 function preflight() {
   const p = state.project;
@@ -6326,6 +6368,7 @@ async function exportVideo() {
               .catch((e) => flash('打开文件夹失败：' + e.message));
           }
           if ($('#exAutoOpen')?.checked) api('/api/export/reveal', { id: jobId }).catch(() => {});
+          markExported();
         }
         break;
       }
@@ -6538,6 +6581,8 @@ function boot() {
   $('#tlZoomIn').addEventListener('click', () => setZoom(state.zoom * 1.4));
   $('#tlZoomOut').addEventListener('click', () => setZoom(state.zoom / 1.4));
   $('#tlZoomFit').addEventListener('click', fitZoom);
+  // ? 打开快捷键面板
+  document.querySelectorAll('[data-close-help]').forEach((b) => b.addEventListener('click', () => $('#helpDialog')?.close()));
   $('#tlBlade').addEventListener('click', () => { state.blade = !state.blade; renderTransport(); });
   $('#tlSnap')?.addEventListener('click', () => { state.snap = !state.snap; renderTransport(); });
   // 导出前先确认画幅 / 填充 / 字幕样式（确认后才真正出片）
@@ -6696,6 +6741,20 @@ function boot() {
 
     // 空白处：按下就跳，拖动超过 6px 就按这一段缩放
     const timeAtX = (clientX) => clamp(((clientX - rect.left) / rect.width) * p.duration, 0, p.duration);
+
+    // 按住 Alt：在迷你条上拖动等于拖播放头（不缩放）
+    if (e.altKey) {
+      e.preventDefault();
+      const move = (ev) => setTime(timeAtX(ev.clientX));
+      move(e);
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      return;
+    }
     const t0 = timeAtX(e.clientX);
     const x0 = e.clientX;
     setTime(t0);
@@ -6760,6 +6819,11 @@ function boot() {
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(e.shiftKey); }
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
     if (e.key === 'm' || e.key === 'M') addMarker();
+    if (e.key === '?' || (e.shiftKey && (e.key === '/' || e.key === '？'))) {
+      e.preventDefault();
+      const dlg = document.querySelector('#helpDialog');
+      if (dlg) { if (dlg.open) dlg.close(); else dlg.showModal(); }
+    }
     if (!ctrl && !e.altKey && (e.key === 'j' || e.key === 'J')) { e.preventDefault(); transportKey('j'); }
     if (!ctrl && !e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); transportKey('k'); }
     if (!ctrl && !e.altKey && (e.key === 'l' || e.key === 'L')) { e.preventDefault(); transportKey('l'); }

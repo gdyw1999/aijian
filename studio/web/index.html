@@ -407,7 +407,46 @@
       <div class="tl-edge-fade right" id="tlEdgeR"></div>
     </div>
 
-    <div class="tl-tip" id="tlTip"></div>
+    <dialog id="helpDialog" class="help-dialog">
+    <header class="help-head">
+      <h3>快捷键 &amp; 小抄</h3>
+      <button type="button" class="ghost small" data-close-help>关闭</button>
+    </header>
+    <div class="help-grid">
+      <div class="help-sec">
+        <b>播放</b>
+        <div><kbd>Space</kbd> 播放 / 暂停</div>
+        <div><kbd>J</kbd> / <kbd>K</kbd> / <kbd>L</kbd> 倒放 / 暂停 / 正放（连按加倍速）</div>
+        <div><kbd>长按播放键</kbd> 0.5× 慢放</div>
+        <div><kbd>Home</kbd> / <kbd>End</kbd> 片头 / 片尾</div>
+      </div>
+      <div class="help-sec">
+        <b>编辑</b>
+        <div><kbd>S</kbd> 在播放头切开</div>
+        <div><kbd>C</kbd> 剃刀开关</div>
+        <div><kbd>M</kbd> 加标记</div>
+        <div><kbd>Delete</kbd> 删除 · <kbd>Shift+Delete</kbd> 波纹删除</div>
+        <div><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> 撤销 / 重做</div>
+        <div><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>V</kbd> / <kbd>D</kbd> 复制 / 粘贴 / 复制一份</div>
+      </div>
+      <div class="help-sec">
+        <b>时间线</b>
+        <div><kbd>Shift</kbd>+<kbd>F</kbd> 适配窗口</div>
+        <div>拖播放头到边缘 → 自动滚动（<kbd>Shift</kbd> 加速 / <kbd>Alt</kbd> 慢速）</div>
+        <div><kbd>中键拖动</kbd> / <kbd>Shift+滚轮</kbd> 横向平移</div>
+        <div>迷你条：点=跳 · 拖空白=缩放到该段 · 拖紫块=平移 · <kbd>Alt</kbd>+拖=拖播放头</div>
+        <div>轨道空白右键：加轨 / 粘贴 / 按标记切分 / 字幕查找替换</div>
+      </div>
+      <div class="help-sec">
+        <b>片段</b>
+        <div>右键：拆分 / 复制 / 转场 / 层级 / 对齐 / 贴到上下一段 / 波纹删除</div>
+        <div><kbd>Alt</kbd>+<kbd>M</kbd> / <kbd>Alt</kbd>+<kbd>S</kbd> 静音 / 独奏所在音轨</div>
+        <div>拖边缘 = 裁剪 · <kbd>Alt</kbd> 拖动 = 不吸附</div>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="tl-tip" id="tlTip"></div>
     <div class="tl-export" id="tlExportBar" hidden>
       <div class="bar"><i id="tlExportFill"></i></div>
       <span class="hint" id="tlExportText">导出中…</span>
