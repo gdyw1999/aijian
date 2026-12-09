@@ -1270,3 +1270,14 @@ button.tl-export-chip:hover { background: rgba(62, 207, 142, .26) !important; }
 
 /* 帮助面板：重置统计 */
 .help-tools { padding: 6px 16px 0; display: flex; justify-content: flex-end; }
+
+/* 导出条上的复制提示 */
+.tl-copy-tip {
+  font-size: 11.5px;
+  color: #b6ffd9;
+  background: rgba(62, 207, 142, .14);
+  border: 1px solid rgba(62, 207, 142, .35);
+  border-radius: 6px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}

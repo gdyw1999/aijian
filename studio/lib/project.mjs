@@ -500,6 +500,7 @@ export function listProjects() {
           duration: j.duration ?? 0,
           clips: (j.tracks ?? []).reduce((n, t) => n + (t.clips?.length ?? 0), 0),
           mtime: st.mtimeMs,
+          updatedAt: j.updatedAt ?? new Date(st.mtimeMs).toISOString(),
           lastExportAt: j.lastExportAt ?? null,
           exports: ex.count,
           lastExportFile: ex.latest,

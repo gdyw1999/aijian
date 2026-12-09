@@ -213,7 +213,14 @@ async function refreshProjects() {
       box.innerHTML = '<p class="hint">还没有工程，点「新建」。</p>';
       return;
     }
-    for (const p of projects) {
+    // 按最近活动排序：出片时间也算一次活动
+    const stamp = (p) => {
+      const a = p.lastExportAt ? Date.parse(p.lastExportAt) : 0;
+      const b = p.updatedAt ? Date.parse(p.updatedAt) : 0;
+      return Math.max(a || 0, b || 0);
+    };
+    const ordered = [...projects].sort((a, b) => stamp(b) - stamp(a));
+    for (const p of ordered) {
       const row = document.createElement('div');
       row.className = `tl-project${state.project?.id === p.id ? ' on' : ''}`;
       const thumbUrl = `/api/projects/thumb?id=${encodeURIComponent(p.id)}`;
@@ -6555,7 +6562,16 @@ async function exportVideo() {
               copyName.hidden = false;
               copyName.onclick = () => {
                 navigator.clipboard?.writeText(name)
-                  .then(() => flash(`已复制文件名 ${name}`))
+                  .then(() => {
+                    const tip = $('#tlExportCopyTip');
+                    if (tip) {
+                      tip.textContent = `已复制 ${name}`;
+                      tip.hidden = false;
+                      clearTimeout(tip._t);
+                      tip._t = setTimeout(() => { tip.hidden = true; }, 2400);
+                    }
+                    flash(`已复制文件名 ${name}`);
+                  })
                   .catch(() => flash('复制失败'));
               };
             }
@@ -6776,6 +6792,7 @@ function boot() {
   document.querySelectorAll('[data-close-help]').forEach((b) => b.addEventListener('click', () => $('#helpDialog')?.close()));
   // 帮助面板里点一行就执行（边看边试）
   const recentKey = 'aijian.recentActs';
+  const lastKey = 'aijian.actLast';
   const readRecent = () => {
     try { return JSON.parse(localStorage.getItem(recentKey) ?? '[]'); } catch { return []; }
   };
@@ -6792,6 +6809,22 @@ function boot() {
     const counts = readCounts();
     counts[text] = (counts[text] ?? 0) + 1;
     localStorage.setItem(countKey, JSON.stringify(counts));
+    const last = readLast();
+    last[text] = Date.now();
+    localStorage.setItem(lastKey, JSON.stringify(last));
+  };
+  const readLast = () => {
+    try { return JSON.parse(localStorage.getItem(lastKey) ?? '{}'); } catch { return {}; }
+  };
+  const ago = (ts) => {
+    if (!ts) return '';
+    const diff = Math.max(0, Date.now() - ts);
+    const min = Math.floor(diff / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return `${min} 分钟前`;
+    const h = Math.floor(min / 60);
+    if (h < 24) return `${h} 小时前`;
+    return `${Math.floor(h / 24)} 天前`;
   };
   const renderFrequent = () => {
     const box = document.querySelector('#helpFrequent');
@@ -6805,11 +6838,14 @@ function boot() {
     head.textContent = '最常用';
     const wrap = document.createElement('div');
     wrap.className = 'help-recent-list';
+    const last = readLast();
     for (const [text, num] of top) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'help-recent-chip help-freq-chip';
-      chip.textContent = `${text} · ${num}`;
+      const when = ago(last[text]);
+      chip.textContent = when ? `${text} · ${num} · ${when}` : `${text} · ${num}`;
+      chip.title = when ? `上次使用：${when}` : '';
       chip.addEventListener('click', () => {
         const row = [...document.querySelectorAll('#helpDialog [data-act]')].find((el) => el.textContent.trim() === text);
         if (row) row.click();
@@ -6830,6 +6866,7 @@ function boot() {
     resetBtn.addEventListener('click', () => {
       localStorage.removeItem(countKey);
       localStorage.removeItem(recentKey);
+      localStorage.removeItem(lastKey);
       renderFrequent();
       renderRecent();
       syncResetLabel();
@@ -7064,6 +7101,25 @@ function boot() {
       save();
       flash(hit.duck ? '已开启自动压低' : '已关闭自动压低');
     });
+    if (hit) {
+      item(`跳到这条的开头（${hit.start.toFixed(2)}s）`, () => {
+        setTime(hit.start);
+        const scroller = $('#tlScroll');
+        if (scroller) {
+          scroller.scrollLeft = Math.max(0, hit.start * state.zoom - (scroller.clientWidth - LABEL_W) * 0.3);
+          positionPlayhead();
+        }
+      });
+      item(`跳到这条的结尾（${(hit.start + hit.duration).toFixed(2)}s）`, () => {
+        const end = hit.start + hit.duration;
+        setTime(end);
+        const scroller = $('#tlScroll');
+        if (scroller) {
+          scroller.scrollLeft = Math.max(0, end * state.zoom - (scroller.clientWidth - LABEL_W) * 0.7);
+          positionPlayhead();
+        }
+      });
+    }
     item(`全部关闭自动压低（${ducked.length} 段）`, () => {
       if (!ducked.length) { flash('现在没有自动压低的片段'); return; }
       snapshot();
